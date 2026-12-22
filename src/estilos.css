@@ -63,7 +63,7 @@ h1 + .filtros { margin-top:1rem; }
 .responsable p { margin:0; align-self:center; }
 .columnas { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:2.25rem; margin-top:1.5rem; }
 .columnas > * { min-width:0; }
-.hoja { display:grid; gap:.9rem; max-width:640px; margin-bottom:1rem; justify-items:stretch; }
+.hoja { display:grid; align-content:start; gap:.9rem; max-width:640px; margin-bottom:1rem; justify-items:stretch; }
 .hoja button { justify-self:start; }
 .dos { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.9rem; }
 .temas { border:1px solid var(--linea); border-radius:8px; display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:.1rem .8rem; margin:.5rem 0; padding:.6rem .9rem; }
