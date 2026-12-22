@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+.env.*
+.DS_Store
+*.log
+# Datos reales: nunca al repositorio
+datos/
+*.sqlite
+*.sqlite-*
+crm.sql
+*.xlsx
+*.json.datos
+conexiones.json
+claves-avisos.json
+entrada-*.txt
+.claude/
+CLAUDE.md
+AGENTS.md

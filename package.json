@@ -1,0 +1,37 @@
+{
+  "name": "crm-veedurias",
+  "private": true,
+  "description": "CRM de las veedurías de José Manuel Vargas: cada derecho de petición es un caso",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite build && node servidor/local.ts",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test pruebas/*.test.ts",
+    "importar": "node importar/importar.ts"
+  },
+  "author": "Valentina Balanta",
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource/anton": "^5.3.1",
+    "leaflet": "^1.9.4",
+    "nodemailer": "^10.6.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
