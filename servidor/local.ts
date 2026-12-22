@@ -1,7 +1,7 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
 // Servidor para usar el CRM en un solo computador: npm run dev
 import { existsSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { dirname, extname, join, normalize } from 'node:path';
 import { atender, type Respuesta, type Solicitud } from './api.ts';
 import { abrirBase } from './base.ts';
@@ -78,11 +78,17 @@ if (!process.env.CRM_SIN_REVISION) {
   setInterval(() => revisar(['drive']), 60 * 60_000 + 7_000);
 }
 
-createServer(async (req, res) => {
+const MAX_CUERPO = 5_000_000;
+async function servir(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', `${sitioWeb ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`);
   if (url.pathname.startsWith('/api/')) {
     const partes: Buffer[] = [];
-    for await (const p of req) partes.push(p as Buffer);
+    let total = 0;
+    for await (const p of req) {
+      total += (p as Buffer).length;
+      if (total > MAX_CUERPO) { res.writeHead(413, { connection: 'close' }).end(); return; }
+      partes.push(p as Buffer);
+    }
     const r = await responder(new Request(url, { method: req.method ?? 'GET', headers: req.headers as Record<string, string>,
       ...(partes.length ? { body: Buffer.concat(partes) } : {}) }), ejecutar);
     res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text());
@@ -90,5 +96,7 @@ createServer(async (req, res) => {
   }
   const f = join(sitio, normalize(decodeURIComponent(url.pathname)));
   const elegido = f.startsWith(sitio) && extname(f) && existsSync(f) ? f : join(sitio, 'index.html');
-  res.writeHead(200, { 'content-type': TIPOS[extname(elegido)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff' }).end(readFileSync(elegido));
-}).listen(puerto, escuchar, () => console.log(`CRM en http://localhost:${puerto}`));
+  res.writeHead(200, { 'content-type': TIPOS[extname(elegido)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' }).end(readFileSync(elegido));
+}
+// Una dirección mal escrita o una conexión cortada no debe tumbar el CRM.
+createServer((req, res) => void servir(req, res).catch(() => { if (!res.headersSent) res.writeHead(400); res.end(); })).listen(puerto, escuchar, () => console.log(`CRM en http://localhost:${puerto}`));
