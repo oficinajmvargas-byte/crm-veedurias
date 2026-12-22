@@ -1,5 +1,6 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CONSULTA } from './consulta.ts';
 import { codigo, cuando, dia, enDrive, enGmail, hoy, numeroDe, pedir, type Catalogo, type Detalle, type Yo } from './api.ts';
 import { Alerta, ElegirTemas } from './Casos.tsx';
 import { MarcarPunto } from './Mapa.tsx';
@@ -16,7 +17,7 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
   };
   if (!c) return <p className="espera">Cargando…</p>;
   const pistas = [...new Set((c.pista_radicado ?? '').split(/[,;]\s*/).map((r) => r.trim()).filter(Boolean))].slice(0, 6);
-  const admin = yo.rol === 'admin', expertos = new Set(c.especialistas.map((e) => e.id));
+  const admin = yo.rol === 'admin' && !CONSULTA, expertos = new Set(c.especialistas.map((e) => e.id));
   const guardar = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
@@ -43,10 +44,10 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
       <p>{c.temas.map((t) => <span className="ficha" key={t}>{cat.temas.find((x) => x.id === t)?.nombre}</span>)}</p>
       {c.revisar_respuesta && <p className="nota">A este caso le llegó un correo de respuesta y sigue como «Pendiente». Ábrelo abajo y, si respondió todo, cambia el estado.</p>}
     </header>
-    {c.principal_id && <p className="nota">Este caso está unido a <a href={`#/caso/${c.principal_id}`}>{codigo(c.principal_id)}</a>. El seguimiento se hace allá. <button className="suave" onClick={() => separar(c.id)}>Separar</button></p>}
+    {c.principal_id && <p className="nota">Este caso está unido a <a href={`#/caso/${c.principal_id}`}>{codigo(c.principal_id)}</a>. El seguimiento se hace allá. {!CONSULTA && <button className="suave" onClick={() => separar(c.id)}>Separar</button>}</p>}
     {!c.principal_id && <section className="responsable"><p><b>Responsable:</b> {c.responsable ?? 'nadie todavía'}</p>
       {!c.responsable_id && c.especialistas.length > 0 && <p className="tenue">Con prioridad por su skill: {c.especialistas.map((e) => e.nombre).join(', ')}</p>}
-      {!c.responsable_id && (admin || !expertos.size || expertos.has(yo.id)) && <button onClick={() => hacer('/tomar', 'POST', {}, 'El caso es tuyo.')}>Tomar caso</button>}
+      {!CONSULTA && !c.responsable_id && (admin || !expertos.size || expertos.has(yo.id)) && <button onClick={() => hacer('/tomar', 'POST', {}, 'El caso es tuyo.')}>Tomar caso</button>}
       {c.responsable_id === yo.id && <button className="suave" onClick={() => hacer('', 'PATCH', { responsable_id: null }, 'Soltaste el caso.')}>Soltar caso</button>}
       {admin && <label>Asignar a<select value={c.responsable_id ?? ''} onChange={(e) => hacer('', 'PATCH', { responsable_id: e.target.value ? Number(e.target.value) : null }, 'Responsable actualizado.')}>
         <option value="">Nadie</option>
@@ -67,7 +68,7 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
           <label>Siguiente paso<textarea name="siguiente_paso" rows={2} defaultValue={c.siguiente_paso} /></label>
           <label>Observación<textarea name="observacion" rows={3} defaultValue={c.observacion} /></label>
           <button>Guardar cambios</button>
-        </form> : <><p><b>Siguiente paso:</b> {c.siguiente_paso || '—'}</p>{c.observacion && <p><b>Observación:</b> {c.observacion}</p>}<p className="tenue">Para hacer cambios, el caso debe estar a tu nombre.</p></>}
+        </form> : <><p><b>Siguiente paso:</b> {c.siguiente_paso || '—'}</p>{c.observacion && <p><b>Observación:</b> {c.observacion}</p>}{!CONSULTA && <p className="tenue">Para hacer cambios, el caso debe estar a tu nombre.</p>}</>}
         {c.editable && <Temas c={c} cat={cat} guardar={(temas) => hacer('', 'PATCH', { temas }, 'Temas actualizados.')} />}
       </section>
       {!c.principal_id && <section><h2>Próximo seguimiento</h2>
@@ -96,7 +97,7 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
       </section>
       <section><h2>Correos ({c.lista_correos.length})</h2>
         {!c.lista_correos.length && <p className="vacio">Ningún correo vinculado.</p>}
-        <ul className="enlaces">{c.lista_correos.map((m) => <li key={m.id}><a href={enGmail(m.id)} target="_blank" rel="noreferrer">{m.asunto}</a><small>{m.tipo} · {dia(m.fecha)}{m.remitente && ` · ${m.remitente}`}</small></li>)}</ul>
+        <ul className="enlaces">{c.lista_correos.map((m) => <li key={m.id}>{CONSULTA ? m.asunto : <a href={enGmail(m.id)} target="_blank" rel="noreferrer">{m.asunto}</a>}<small>{m.tipo} · {dia(m.fecha)}{m.remitente && ` · ${m.remitente}`}</small></li>)}</ul>
       </section>
     </div>
   </article>;

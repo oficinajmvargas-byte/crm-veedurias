@@ -1,6 +1,7 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ErrorApi, pedir, type Caso, type Catalogo, type Yo } from './api.ts';
+import { CONSULTA, fechaDatos } from './consulta.ts';
+import { dia, ErrorApi, pedir, type Caso, type Catalogo, type Yo } from './api.ts';
 import { Sueltos, Veedores } from './Admin.tsx';
 import { Metricas } from './Analisis.tsx';
 import { Avisos } from './Avisos.tsx';
@@ -8,6 +9,7 @@ import { FichaCaso } from './Ficha.tsx';
 import { MapaCasos } from './Mapa.tsx';
 import { Casos, NuevoCaso, olvidarFiltros, ParaMi } from './Casos.tsx';
 
+const LOGO = `${import.meta.env.BASE_URL}logo.png`;
 const leerRuta = () => location.hash.replace(/^#\/?/, '') || 'casos';
 
 export function App() {
@@ -39,25 +41,25 @@ export function App() {
   const salir = async () => { await pedir('/salir', 'POST').catch(() => undefined); olvidarFiltros(); setCasos(null); setYo(null); location.hash = ''; };
   const admin = yo.rol === 'admin';
   const partes = ruta.split('/'), pantalla = partes[0]!;
-  const enlaces: [string, string][] = [['casos', 'Casos'], ['mapa', 'Mapa'], ['para-mi', 'Procesos'], ...(admin ? [['metricas', 'Análisis'], ['veedores', 'Veedores'], ['sin-caso', 'Sin caso']] as [string, string][] : [])];
+  const enlaces: [string, string][] = [['casos', 'Casos'], ['mapa', 'Mapa'], ['para-mi', 'Procesos'], ...(CONSULTA ? [['metricas', 'Análisis']] as [string, string][] : admin ? [['metricas', 'Análisis'], ['veedores', 'Veedores'], ['sin-caso', 'Sin caso']] as [string, string][] : [])];
 
   return <>
     <header className="barra">
-      <a className="marca" href="#/casos"><img src="/logo.png" alt="José Manuel Vargas" /><span>Veedurías</span></a>
+      <a className="marca" href="#/casos"><img src={LOGO} alt="José Manuel Vargas" /><span>Veedurías</span></a>
       <nav aria-label="Principal">{enlaces.map(([r, n]) => <a key={r} href={`#/${r}`} aria-current={pantalla === r || (r === 'casos' && pantalla === 'caso') ? 'page' : undefined}>{n}</a>)}</nav>
-      <div className="cuenta"><a href="#/clave">{yo.nombre} · {admin ? 'Admin' : 'Veedor'}</a><button className="suave" onClick={salir}>Salir</button></div>
+      <div className="cuenta">{CONSULTA ? <span>Datos al {dia(fechaDatos())}</span> : <a href="#/clave">{yo.nombre} · {admin ? 'Admin' : 'Veedor'}</a>}<button className="suave" onClick={salir}>Salir</button></div>
     </header>
     <main>
       {error && <p className="error" role="alert">{error} <button className="suave" onClick={() => setError('')}>Cerrar</button></p>}
-      {pantalla === 'clave' ? <CambiarClave alCambiar={() => { location.hash = '#/casos'; }} />
+      {pantalla === 'clave' && !CONSULTA ? <CambiarClave alCambiar={() => { location.hash = '#/casos'; }} />
         : !cat || !casos ? <p className="espera">Cargando casos…</p>
         : pantalla === 'caso' ? <FichaCaso key={partes[1]} id={Number(partes[1])} yo={yo} cat={cat} alCambiar={cargar} fallo={fallo} />
-        : pantalla === 'nuevo' ? <NuevoCaso cat={cat} alCrear={async (id) => { await cargar(); location.hash = `#/caso/${id}`; }} />
+        : pantalla === 'nuevo' && !CONSULTA ? <NuevoCaso cat={cat} alCrear={async (id) => { await cargar(); location.hash = `#/caso/${id}`; }} />
         : pantalla === 'mapa' ? <MapaCasos cat={cat} casos={casos} />
-        : pantalla === 'para-mi' ? <ParaMi yo={yo} cat={cat} casos={casos} avisos={<Avisos cat={cat} />} />
+        : pantalla === 'para-mi' ? <ParaMi yo={yo} cat={cat} casos={casos} avisos={CONSULTA ? null : <Avisos cat={cat} />} />
         : admin && pantalla === 'metricas' ? <Metricas cat={cat} casos={casos} fallo={fallo} alCambiar={cargar} />
-        : admin && pantalla === 'veedores' ? <Veedores yo={yo} cat={cat} alCambiar={async () => { await cargar(); await entrar(); }} fallo={fallo} />
-        : admin && pantalla === 'sin-caso' ? <Sueltos fallo={fallo} alCambiar={cargar} />
+        : admin && !CONSULTA && pantalla === 'veedores' ? <Veedores yo={yo} cat={cat} alCambiar={async () => { await cargar(); await entrar(); }} fallo={fallo} />
+        : admin && !CONSULTA && pantalla === 'sin-caso' ? <Sueltos fallo={fallo} alCambiar={cargar} />
         : <Casos cat={cat} casos={casos} />}
     </main>
   </>;
@@ -72,9 +74,9 @@ function Entrada({ alEntrar, aviso }: { alEntrar: () => Promise<unknown>; aviso:
     try { await pedir('/entrar', 'POST', { usuario: f.get('usuario'), clave: f.get('clave') }); await alEntrar(); }
     catch (x) { setError((x as Error).message); setOcupado(false); }
   };
-  return <main className="puerta"><img src="/logo.png" alt="José Manuel Vargas" /><p className="cinta">Veeduría ciudadana juvenil · Bogotá</p><h1>Seguimiento de veedurías</h1>
+  return <main className="puerta"><img src={LOGO} alt="José Manuel Vargas" /><p className="cinta">Veeduría ciudadana juvenil · Bogotá</p><h1>Seguimiento de veedurías</h1>
     <form onSubmit={enviar}>
-      <label>Usuario<input name="usuario" autoComplete="username" autoCapitalize="none" required /></label>
+      {!CONSULTA && <label>Usuario<input name="usuario" autoComplete="username" autoCapitalize="none" required /></label>}
       <label>Contraseña<input name="clave" type="password" autoComplete="current-password" required /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>

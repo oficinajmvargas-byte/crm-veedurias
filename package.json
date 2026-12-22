@@ -10,6 +10,7 @@
     "dev": "vite build && node servidor/local.ts",
     "build": "tsc --noEmit && vite build",
     "test": "node --test pruebas/*.test.ts",
+    "consulta": "tsc --noEmit && vite build --mode consulta --base ./ --outDir dist-consulta && node importar/consulta.ts ../crm-veedurias-datos/crm.sqlite ../crm-veedurias-datos/clave-consulta.txt dist-consulta",
     "importar": "node importar/importar.ts"
   },
   "author": "Valentina Balanta",

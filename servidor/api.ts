@@ -3,7 +3,8 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { randomInt } from 'node:crypto';
 import { cifrarClave, claveCorrecta, claveTemporal, huella, nuevoToken } from './claves.ts';
-import { diasHabiles, hoyBogota } from './dias.ts';
+import { alerta, diasHabiles, hoyBogota } from './dias.ts';
+export { alerta };
 import { recordatorioDe, type Recordatorio } from './recordatorios.ts';
 import { anotar, buscarRepetidos, principalDe, separar, unir } from './unir.ts';
 
@@ -42,18 +43,6 @@ function punto(c: Record<string, unknown>): [number, number] {
 function ids(v: unknown): number[] {
   exigir(Array.isArray(v) && v.length <= 60 && v.every(Number.isInteger), 400, 'La lista de temas no es válida.');
   return [...new Set(v as number[])];
-}
-
-export function alerta(estado: string, dias: number, plazo: number): string {
-  switch (estado) {
-    case 'Respondida': return 'Al día';
-    case 'En vía judicial (tutela)': return 'En tutela';
-    case 'Respuesta parcial': return 'Reiterar';
-    case 'Carpeta vacía': return 'Subir documentos';
-    case 'Trasladada por competencia': return 'Seguir en otra entidad';
-    case 'Por verificar': return 'Verificar';
-    default: return dias > plazo ? 'Vencida' : plazo - dias <= 3 ? 'Por vencer' : 'En término';
-  }
 }
 
 export function atender(db: DatabaseSync, s: Solicitud): Respuesta {

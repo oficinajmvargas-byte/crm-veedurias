@@ -1,4 +1,5 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
+import { CONSULTA, leer } from './consulta.ts';
 export type Yo = { id: number; nombre: string; usuario: string; rol: 'admin' | 'veedor'; debe_cambiar: number; temas: number[] };
 export type Persona = { id: number; nombre: string; temas: number[] };
 export type Catalogo = { estados: string[]; prioridades: string[]; temas: { id: number; nombre: string }[]; entidades: string[]; personas: Persona[]; correo_listo?: boolean; avisos_mac?: boolean; clave_avisos?: string };
@@ -19,6 +20,11 @@ export type Detalle = Caso & { recordatorio: { para: string[]; asunto: string; t
 export class ErrorApi extends Error { estado: number; datos: Record<string, unknown>; constructor(m: string, estado: number, datos: Record<string, unknown> = {}) { super(m); this.estado = estado; this.datos = datos; } }
 
 export async function pedir<T = { ok: true }>(ruta: string, metodo = 'GET', cuerpo?: unknown): Promise<T> {
+  if (CONSULTA) {
+    const d = await leer(ruta, metodo, cuerpo).catch((e: unknown) => { throw new ErrorApi(e instanceof Error ? e.message : 'Algo falló.', 400); });
+    if (d === null) throw new ErrorApi('Escribe la contraseña.', 401);
+    return d as T;
+  }
   let r: Response;
   try {
     r = await fetch(`/api${ruta}`, { method: metodo, credentials: 'same-origin', ...(metodo === 'GET' ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo ?? {}) }) });

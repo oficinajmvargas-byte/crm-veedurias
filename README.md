@@ -76,3 +76,7 @@ CRM_BASE=/ruta/crm.sqlite npm run dev
 Abre http://localhost:8790
 
 © 2026 Valentina Balanta. Todos los derechos reservados. Ver [LICENSE](LICENSE).
+
+## Versión de solo consulta (GitHub Pages)
+
+`npm run consulta` arma en `dist-consulta/` una página que no necesita servidor: Casos, Mapa, Procesos y Análisis, sin nada que modifique datos. Los casos van en `datos.bin`, comprimidos y cifrados (PBKDF2 y AES-GCM), sin remitentes, correos, celulares ni cédulas. La contraseña queda en `../crm-veedurias-datos/clave-consulta.txt` y nunca se sube. La página se publica en la rama `gh-pages`, siempre en un solo commit, y muestra los datos del día en que se armó.

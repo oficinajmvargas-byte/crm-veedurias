@@ -213,3 +213,11 @@ test('la copia no se guarda en un repositorio público', async () => {
   assert.equal(await esPublico(repo, con(200)), true); assert.equal(await esPublico(repo, con(404)), false);
   await assert.rejects(esPublico(repo, con(500)));
 });
+test('la versión de consulta va cifrada y sin datos personales', async () => {
+  const { abrir, cerrar, llaveDe } = await import('../src/consulta.ts'), { claveNueva, limpiar } = await import('../importar/consulta.ts');
+  assert.equal(limpiar('Escribir a ana.p@correo.com o al 300 123 4567, C.C. 1.020.333.444, rad. 20261234567890'), 'Escribir a [correo] o al [celular], C.C. [número], rad. 20261234567890');
+  const p = { fecha: '2026-12-22', catalogo: {}, casos: [{ asunto: 'Asunto reservado' }], detalles: {}, metricas: {} } as never, clave = claveNueva(), b = await cerrar(p, clave), sal = b.slice(0, 16);
+  assert.ok(!Buffer.from(b).includes('reservado'));
+  assert.deepEqual(await abrir(b, await llaveDe(clave.toUpperCase().replaceAll('-', ' '), sal)), p);
+  await assert.rejects(llaveDe('otra', sal).then((k) => abrir(b, k)));
+});

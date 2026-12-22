@@ -1,5 +1,6 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CONSULTA } from './consulta.ts';
 import { codigo, cuando, hoy, pedir, type Caso, type Catalogo } from './api.ts';
 import { Lista } from './Casos.tsx';
 import { Areas, Calor, Columnas, Dona, Barras, Leyenda, Lineas, type Dato, type Serie } from './Graficas.tsx';
@@ -226,6 +227,6 @@ export function Metricas({ cat, casos, fallo, alCambiar }: { cat: Catalogo; caso
       <section><h2>Cuánto llevan esperando</h2><p className="tenue">Casos abiertos, en días hábiles desde el último movimiento.</p><Columnas datos={espera} series={null} sufijo="" /></section>
       <section><h2>Lo que más se repite</h2>{repetidos.length ? <ol className="enlaces">{repetidos.map((r) => <li key={r.id}><b>{r.veces} veces</b> · <a href={`#/caso/${r.id}`}>{r.asunto}</a><small>{codigo(r.id)} · {r.entidad}{r.reportes > 0 && ` · ${r.reportes} desde la app`}</small></li>)}</ol> : <p className="vacio">Ningún caso se ha repetido con estos filtros.</p>}</section>
       <section><h2>Trabajo por persona</h2><Tabla cabeza={['Persona', 'Casos', 'Respondidos', 'Vencidos', 'Movimientos (30 días)']} filas={porPersona} /></section>
-      <Registro fallo={fallo} alRevisar={() => Promise.all([traer(), alCambiar()])} />
+      {!CONSULTA && <Registro fallo={fallo} alRevisar={() => Promise.all([traer(), alCambiar()])} />}
     </div></>}</div>;
 }

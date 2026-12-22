@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { CONSULTA } from './consulta.ts';
 import type { Caso, Catalogo } from './api.ts';
 import { Lista } from './Casos.tsx';
 
@@ -48,7 +49,7 @@ export function MapaCasos({ cat, casos }: { cat: Catalogo; casos: Caso[] }) {
       <span><i className="punto p-sede urgente" />Borde rojo: hay vencidos</span></div>
     <div className="mapa" ref={caja} />
     {elegidos ? <><h2>{elegidos[0]!.lugar} ({elegidos.length})</h2><Lista key={sel} casos={elegidos} cat={cat} /></> : <p className="tenue">Toca un punto para ver sus casos.</p>}
-    {sin.length > 0 && <details><summary>Sin punto en el mapa ({sin.length})</summary><p className="tenue">Abre un caso y márcalo. Un admin puede marcar la sede de la entidad y así ubica todos sus casos de una vez.</p><Lista casos={sin} cat={cat} /></details>}
+    {sin.length > 0 && <details><summary>Sin punto en el mapa ({sin.length})</summary>{!CONSULTA && <p className="tenue">Abre un caso y márcalo. Un admin puede marcar la sede de la entidad y así ubica todos sus casos de una vez.</p>}<Lista casos={sin} cat={cat} /></details>}
   </>;
 }
 

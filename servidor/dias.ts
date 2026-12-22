@@ -36,3 +36,15 @@ export function diasHabiles(desde: string, hasta: string): number {
   }
   return n;
 }
+
+export function alerta(estado: string, dias: number, plazo: number): string {
+  switch (estado) {
+    case 'Respondida': return 'Al día';
+    case 'En vía judicial (tutela)': return 'En tutela';
+    case 'Respuesta parcial': return 'Reiterar';
+    case 'Carpeta vacía': return 'Subir documentos';
+    case 'Trasladada por competencia': return 'Seguir en otra entidad';
+    case 'Por verificar': return 'Verificar';
+    default: return dias > plazo ? 'Vencida' : plazo - dias <= 3 ? 'Por vencer' : 'En término';
+  }
+}

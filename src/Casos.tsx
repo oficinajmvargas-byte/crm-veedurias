@@ -1,5 +1,6 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { CONSULTA } from './consulta.ts';
 import { ErrorApi, codigo, dia, hoy, pedir, plano, type Caso, type Catalogo, type Yo } from './api.ts';
 
 const abierto = (c: Caso) => c.estado !== 'Respondida';
@@ -74,7 +75,7 @@ export function Casos({ cat, casos }: { cat: Catalogo; casos: Caso[] }) {
   }, [base, vista, orden, cat]);
   const filtrado = Boolean(q || tema || entidad || persona), cuantos = [tema, entidad, persona].filter(Boolean).length, extra = VISTAS.slice(4);
   return <>
-    <div className="titulo centro"><h1>Casos</h1><a className="boton" href="#/nuevo">Crear caso</a></div>
+    <div className="titulo centro"><h1>Casos</h1>{!CONSULTA && <a className="boton" href="#/nuevo">Crear caso</a>}</div>
     <div className="vistas" role="group" aria-label="Ver">{VISTAS.slice(0, 4).map(([k, n, f]) => <button key={k} aria-pressed={vista === k} onClick={() => poner({ vista: k })}>{n} <b>{base.filter(f).length}</b></button>)}
       <select className="mas-vistas" aria-label="Más vistas" data-activa={extra.some(([k]) => k === vista)} value={extra.some(([k]) => k === vista) ? vista : ''} onChange={(e) => poner({ vista: e.target.value || 'todos' })}><option value="">Más</option>{extra.map(([k, n, f]) => <option key={k} value={k}>{n} ({base.filter(f).length})</option>)}</select></div>
     <div className={abiertos ? 'filtros' : 'filtros cerrados'}>
@@ -94,12 +95,12 @@ export function Casos({ cat, casos }: { cat: Catalogo; casos: Caso[] }) {
 export function ParaMi({ yo, cat, casos, avisos }: { yo: Yo; cat: Catalogo; casos: Caso[]; avisos: ReactNode }) {
   const manana = new Date(Date.parse(hoy()) + 86_400_000).toISOString().slice(0, 10);
   // Los propios y, para los admins, también los de otros con seguimiento cercano. Del más pronto al más lejano; sin fecha, al final.
-  const mios = casos.filter((c) => abierto(c) && (c.responsable_id === yo.id || (yo.rol === 'admin' && c.seguimiento && c.seguimiento <= manana))).sort(urgencia);
+  const mios = casos.filter((c) => abierto(c) && (CONSULTA ? c.responsable_id || c.seguimiento : c.responsable_id === yo.id || (yo.rol === 'admin' && c.seguimiento && c.seguimiento <= manana))).sort(urgencia);
   const conFecha = mios.filter((c) => c.seguimiento).sort((a, b) => letras(a.seguimiento!, b.seguimiento!)), sinFecha = mios.filter((c) => !c.seguimiento);
   const cola = casos.filter((c) => !c.responsable_id && abierto(c) && c.temas.some((t) => yo.temas.includes(t))).sort(urgencia);
   return <>
     <h1>Procesos</h1>
-    <p>Tus skills: {yo.temas.length ? cat.temas.filter((t) => yo.temas.includes(t.id)).map((t) => <span className="ficha" key={t.id}>{t.nombre}</span>) : 'todavía no tienes. Un admin te las puede agregar.'}</p>
+    {CONSULTA ? <p className="tenue">Casos abiertos con responsable o con fecha de seguimiento.</p> : <p>Tus skills: {yo.temas.length ? cat.temas.filter((t) => yo.temas.includes(t.id)).map((t) => <span className="ficha" key={t.id}>{t.nombre}</span>) : 'todavía no tienes. Un admin te las puede agregar.'}</p>}
     {avisos}
     <h2>Casos abiertos ({mios.length})</h2>
     {conFecha.length > 0 && <Lista casos={conFecha} cat={cat} />}

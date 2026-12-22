@@ -1,5 +1,8 @@
 node_modules/
 dist/
+dist-consulta/
+clave-consulta.txt
+datos.bin
 .env
 .env.*
 .DS_Store
