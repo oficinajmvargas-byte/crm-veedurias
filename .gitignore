@@ -20,3 +20,4 @@ entrada-*.txt
 .claude/
 CLAUDE.md
 AGENTS.md
+.vercel/
