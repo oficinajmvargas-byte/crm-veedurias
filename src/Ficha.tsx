@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CONSULTA } from './consulta.ts';
 import { codigo, cuando, dia, enDrive, enGmail, hoy, numeroDe, pedir, type Catalogo, type Detalle, type Yo } from './api.ts';
-import { Alerta, ElegirTemas } from './Casos.tsx';
+import { Alerta, ElegirTemas, Plazo } from './Casos.tsx';
 import { MarcarPunto } from './Mapa.tsx';
 
 type Props = { id: number; yo: Yo; cat: Catalogo; alCambiar: () => Promise<void>; fallo: (e: unknown) => void };
@@ -39,7 +39,8 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
   return <article>
     <p><a href="#/casos">← Casos</a></p>
     <header className="ficha-cabeza"><p className="tenue">{codigo(c.id)} · {c.entidad}</p><h1>{c.asunto}</h1>
-      <p><Alerta c={c} /> {c.estado} · {c.dias} de {c.plazo} días hábiles desde el {dia(c.ultima_actuacion)}</p>
+      <p><Alerta c={c} /> {c.estado}. Último movimiento: {dia(c.ultima_actuacion)}</p>
+      {c.estado !== 'Respondida' && <Plazo c={c} />}
       {c.radicados && <p>Radicado: <strong>{c.radicados}</strong></p>}
       <p>{c.temas.map((t) => <span className="ficha" key={t}>{cat.temas.find((x) => x.id === t)?.nombre}</span>)}</p>
       {c.revisar_respuesta && <p className="nota">A este caso le llegó un correo de respuesta y sigue como «Pendiente». Ábrelo abajo y, si respondió todo, cambia el estado.</p>}
@@ -71,18 +72,18 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
         </form> : <><p><b>Siguiente paso:</b> {c.siguiente_paso || '—'}</p>{c.observacion && <p><b>Observación:</b> {c.observacion}</p>}{!CONSULTA && <p className="tenue">Para hacer cambios, el caso debe estar a tu nombre.</p>}</>}
         {c.editable && <Temas c={c} cat={cat} guardar={(temas) => hacer('', 'PATCH', { temas }, 'Temas actualizados.')} />}
       </section>
-      {!c.principal_id && <section><h2>Próximo seguimiento</h2>
+      {!c.principal_id && (!CONSULTA || c.seguimiento) && <section><h2>Próximo seguimiento</h2>
         {c.seguimiento ? <p><b>{dia(c.seguimiento)}</b>{c.seguimiento < hoy() && c.estado !== 'Respondida' && ' · atrasado'}{c.seguimiento_nota && <> · {c.seguimiento_nota}</>}{c.seguimiento_enviado && <><br /><small>Último recordatorio enviado: {cuando(c.seguimiento_enviado)}</small></>}</p> : <p className="tenue">Sin fecha todavía.</p>}
         {c.editable && <Recordatorio key={`${c.seguimiento}${c.seguimiento_correos}${c.seguimiento_nota}`} c={c} listo={Boolean(cat.correo_listo)} hacer={hacer} />}
       </section>}
-      <section><h2>Historial</h2>
+      {(!CONSULTA || c.actuaciones.length > 0) && <section><h2>Historial</h2>
         {c.editable && <form className="hoja" onSubmit={nota}><label>Agregar nota<textarea name="texto" rows={2} required /></label><button className="suave">Guardar nota</button></form>}
         {c.actuaciones.length ? <ol className="historial">{c.actuaciones.map((a) => <li key={a.id} className={a.tipo}><p>{a.texto}</p><small>{a.quien ?? 'Automático'} · {dia(a.cuando)}</small></li>)}</ol> : <p className="vacio">Todavía no hay movimientos en el CRM.</p>}
-      </section>
+      </section>}
       <section><h2>En el mapa</h2><p>{c.lugar ?? 'Todavía sin punto.'}{c.lugar_tipo === 'localidad' && ' (punto aproximado)'}</p>
         {c.editable ? <MarcarPunto key={`${c.lat},${c.lon}`} caso={c} admin={admin} alCaso={(p) => hacer('/ubicacion', 'POST', p, 'Punto guardado.')} alSede={sede} /> : <p><a href="#/mapa">Ver el mapa</a></p>}
       </section>
-      <section><h2>Repetidos ({c.lista_posibles.length + c.lista_reportes.length + c.lista_unidos.length})</h2>
+      {(!CONSULTA || c.lista_posibles.length + c.lista_reportes.length + c.lista_unidos.length > 0) && <section><h2>Repetidos ({c.lista_posibles.length + c.lista_reportes.length + c.lista_unidos.length})</h2>
         {c.lista_posibles.length > 0 && <><h3>Por decidir</h3><ul className="pares">{c.lista_posibles.map((p) => <li key={p.id}><p className="tenue">{p.motivo}</p>
           {p.tipo === 'caso' ? <a href={`#/caso/${p.otro}`}>{codigo(Number(p.otro))}</a> : <a href={enDrive(p.otro)} target="_blank" rel="noreferrer">Archivo del Drive</a>} <strong>{p.asunto}</strong> <small>{p.detalle}</small>
           {c.editable && <p className="acciones"><button onClick={() => decidir(p.id, true)}>{p.tipo === 'caso' ? 'Es el mismo: unir' : 'Es de este caso'}</button><button className="suave" onClick={() => decidir(p.id, false)}>{p.tipo === 'caso' ? 'Son distintos' : 'No es de este caso'}</button></p>}</li>)}</ul></>}
@@ -90,7 +91,7 @@ export function FichaCaso({ id, yo, cat, alCambiar, fallo }: Props) {
           {c.lista_unidos.map((u) => <li key={u.id}><a href={`#/caso/${u.id}`}>{codigo(u.id)}</a> {u.asunto}<small>{[u.entidad, u.radicados].filter(Boolean).join(' · ')}</small>{c.editable && <button className="suave" onClick={() => separar(u.id)}>Separar</button>}</li>)}</ul></>
           : !c.lista_posibles.length && <p className="vacio">Este caso no tiene repetidos.</p>}
         {c.editable && <details><summary>Unir a mano un caso repetido</summary><form className="hoja" onSubmit={unirOtro}><label>Código del repetido<input name="caso" placeholder="VC-0002" required /></label><button className="suave">Unir a este caso</button></form></details>}
-      </section>
+      </section>}
       <section><h2>Documentos del Drive ({c.lista_documentos.filter((d) => d.tipo !== 'Carpeta').length})</h2>
         {c.carpeta_url ? <p><a href={c.carpeta_url} target="_blank" rel="noreferrer">Abrir la carpeta del caso</a></p> : <p className="tenue">Aún sin carpeta en el Drive.</p>}
         <ul className="enlaces">{c.lista_documentos.map((d) => <li key={d.id}><a href={enDrive(d.id)} target="_blank" rel="noreferrer">{d.nombre}</a><small>{d.tipo} · {dia(d.modificado)}</small></li>)}</ul>

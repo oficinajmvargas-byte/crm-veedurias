@@ -74,13 +74,14 @@ function Entrada({ alEntrar, aviso }: { alEntrar: () => Promise<unknown>; aviso:
     try { await pedir('/entrar', 'POST', { usuario: f.get('usuario'), clave: f.get('clave') }); await alEntrar(); }
     catch (x) { setError((x as Error).message); setOcupado(false); }
   };
-  return <main className="puerta"><img src={LOGO} alt="José Manuel Vargas" /><p className="cinta">Veeduría ciudadana juvenil · Bogotá</p><h1>Seguimiento de veedurías</h1>
+  return <main className="afiche"><div className="afiche-titulo"><p className="cinta">Veeduría ciudadana juvenil, Bogotá</p><h1>Seguimiento de veedurías</h1></div>
+    <div className="puerta"><img src={LOGO} alt="José Manuel Vargas" />
     <form onSubmit={enviar}>
       {!CONSULTA && <label>Usuario<input name="usuario" autoComplete="username" autoCapitalize="none" required /></label>}
       <label>Contraseña<input name="clave" type="password" autoComplete="current-password" required /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
-    </form></main>;
+    </form></div></main>;
 }
 
 function CambiarClave({ alCambiar, obligatorio = false }: { alCambiar: () => unknown; obligatorio?: boolean }) {

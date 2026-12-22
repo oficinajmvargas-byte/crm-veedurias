@@ -9,17 +9,19 @@ const VISTAS: [string, string, (c: Caso) => boolean][] = [
   ['todos', 'Todos', () => true],
   ['vencidos', 'Vencidos', (c) => c.alerta === 'Vencida'],
   ['por-vencer', 'Por vencer', (c) => c.alerta === 'Por vencer'],
+  ['tutela', 'En tutela', (c) => c.alerta === 'En tutela'],
+  ['otros', 'Otros abiertos', (c) => abierto(c) && !['Vencida', 'Por vencer', 'En tutela'].includes(c.alerta)],
+  ['respondidos', 'Respondidos', (c) => !abierto(c)],
+  // Hasta aquí van en el panorama (cada caso cae en uno solo). Las demás van en «Más vistas».
   ['libres', 'Sin responsable', (c) => abierto(c) && !c.responsable_id],
-  // De aquí en adelante van en «Más».
   ['completar', 'Datos por completar', (c) => abierto(c) && !c.radicados],
   ['seguimiento', 'Seguimiento hoy o atrasado', tocaSeguir],
   ['programados', 'Con fecha de seguimiento', (c) => Boolean(c.seguimiento)],
   ['revisar', 'Llegó respuesta', (c) => c.revisar_respuesta],
   ['repetidos', 'Posibles repetidos', (c) => c.posibles > 0],
-  ['tutela', 'En tutela', (c) => c.alerta === 'En tutela'],
   ['pendientes', 'Sin respuesta', abierto],
-  ['respondidos', 'Respondidos', (c) => !abierto(c)],
 ];
+const PANORAMA = VISTAS.slice(1, 6), EXTRA = VISTAS.slice(6);
 const PESO: Record<string, number> = { Vencida: 0, 'Por vencer': 1, Reiterar: 2, 'En tutela': 3, Verificar: 4, 'Subir documentos': 5, 'Seguir en otra entidad': 6, 'En término': 7, 'Al día': 8 };
 const PRIO: Record<string, number> = { Alta: 0, Media: 1, Baja: 2 };
 const urgencia = (a: Caso, b: Caso) => PESO[a.alerta]! - PESO[b.alerta]! || PRIO[a.prioridad]! - PRIO[b.prioridad]! || b.dias - a.dias || a.id - b.id;
@@ -28,6 +30,23 @@ type Orden = 'urgencia' | 'seguimiento' | 'antiguo' | 'reciente' | 'prioridad' |
 const ORDENES: [Orden, string][] = [['urgencia', 'Más urgente'], ['seguimiento', 'Fecha de seguimiento'], ['antiguo', 'Más antiguo'], ['reciente', 'Más reciente'], ['prioridad', 'Prioridad'], ['entidad', 'Entidad A–Z'], ['tema', 'Tema']];
 
 export const Alerta = ({ c }: { c: Caso }) => <span className={`alerta a-${plano(c.alerta).replaceAll(' ', '-')}`}>{c.alerta}</span>;
+
+const dias = (n: number) => `${n} ${n === 1 ? 'día hábil' : 'días hábiles'}`;
+/** Barra del plazo legal: lo azul es el plazo y lo rojo es lo que la entidad se ha pasado. Solo cuando el plazo sigue corriendo. */
+export function Plazo({ c }: { c: Caso }) {
+  if (!abierto(c)) return <span className="tenue">{dia(c.ultima_actuacion)}</span>;
+  if (!['Vencida', 'Por vencer', 'En término'].includes(c.alerta)) return <span className="tenue">{dias(c.dias)} desde el último movimiento</span>;
+  const pasados = c.dias - c.plazo, total = Math.max(c.dias, c.plazo);
+  return <span className="plazo"><span className="plazo-barra" aria-hidden="true"><i style={{ width: `${(Math.min(c.dias, c.plazo) / total) * 100}%` }} />{pasados > 0 && <i className="pasado" style={{ width: `${(pasados / total) * 100}%` }} />}</span>
+    <span className={pasados > 0 ? 'plazo-texto tarde' : 'plazo-texto'}>{pasados > 0 ? `${dias(pasados)} de retraso` : pasados === 0 ? 'El plazo termina hoy' : `${pasados === -1 ? 'Queda' : 'Quedan'} ${dias(-pasados)}`}</span></span>;
+}
+
+function Panorama({ casos, vista, elegir }: { casos: Caso[]; vista: string; elegir: (v: string) => void }) {
+  const partes = PANORAMA.map(([k, n, f]) => ({ k, n, v: casos.filter(f).length }));
+  return <section className="panorama"><h1><b>{casos.length.toLocaleString('es-CO')}</b> {casos.length === 1 ? 'caso' : 'casos'} en seguimiento</h1>
+    <div className="franja" aria-hidden="true">{partes.filter((p) => p.v > 0).map((p) => <i key={p.k} className={`f-${p.k}`} style={{ flexGrow: p.v }} data-apagada={vista !== p.k && partes.some((x) => x.k === vista)} />)}</div>
+    <div className="partes" role="group" aria-label="Ver por situación">{partes.map((p) => <button key={p.k} aria-pressed={vista === p.k} onClick={() => elegir(vista === p.k ? 'todos' : p.k)}><b>{p.v.toLocaleString('es-CO')}</b><span><i className={`f-${p.k}`} />{p.n}</span></button>)}</div></section>;
+}
 
 export function Lista({ casos, cat, fechas, falta }: { casos: Caso[]; cat: Catalogo; fechas?: boolean; falta?: boolean }) {
   const [cuantos, setCuantos] = useState(50);
@@ -41,8 +60,7 @@ export function Lista({ casos, cat, fechas, falta }: { casos: Caso[]; cat: Catal
         {falta && <span><b>Falta el radicado.</b>{c.pista_radicado && ' Hay uno para confirmar en sus correos.'}</span>}</span>
       <span className="fecha">{c.seguimiento ? <><small>Seguimiento</small><b>{dia(c.seguimiento)}</b></> : fechas && <small>Sin fecha de seguimiento</small>}</span>
       <span className="lado"><Alerta c={c} />{c.revisar_respuesta && <span className="alerta a-nueva">Llegó respuesta</span>}{c.posibles > 0 && <span className="alerta a-verificar">Posible repetido</span>}
-        <span className="tenue">{abierto(c) ? `${c.dias} de ${c.plazo} días hábiles` : dia(c.ultima_actuacion)}</span>
-        <span className="tenue">{c.responsable ?? 'Sin responsable'} · {c.prioridad}</span></span>
+        <Plazo c={c} /><span className="tenue">{c.responsable ?? 'Sin responsable'}. Prioridad {c.prioridad.toLowerCase()}</span></span>
     </a></li>)}</ul>
     {casos.length > cuantos && <button className="suave mas" onClick={() => setCuantos(cuantos + 100)}>Ver más ({casos.length - cuantos})</button>}
   </>;
@@ -73,11 +91,10 @@ export function Casos({ cat, casos }: { cat: Catalogo; casos: Caso[] }) {
     };
     return base.filter(VISTAS.find(([k]) => k === vista)![2]).sort((a, b) => (vista === 'completar' ? Number(!a.pista_radicado) - Number(!b.pista_radicado) : 0) || regla[orden](a, b));
   }, [base, vista, orden, cat]);
-  const filtrado = Boolean(q || tema || entidad || persona), cuantos = [tema, entidad, persona].filter(Boolean).length, extra = VISTAS.slice(4);
+  const filtrado = Boolean(q || tema || entidad || persona), cuantos = [tema, entidad, persona, EXTRA.some(([k]) => k === vista)].filter(Boolean).length;
   return <>
-    <div className="titulo centro"><h1>Casos</h1>{!CONSULTA && <a className="boton" href="#/nuevo">Crear caso</a>}</div>
-    <div className="vistas" role="group" aria-label="Ver">{VISTAS.slice(0, 4).map(([k, n, f]) => <button key={k} aria-pressed={vista === k} onClick={() => poner({ vista: k })}>{n} <b>{base.filter(f).length}</b></button>)}
-      <select className="mas-vistas" aria-label="Más vistas" data-activa={extra.some(([k]) => k === vista)} value={extra.some(([k]) => k === vista) ? vista : ''} onChange={(e) => poner({ vista: e.target.value || 'todos' })}><option value="">Más</option>{extra.map(([k, n, f]) => <option key={k} value={k}>{n} ({base.filter(f).length})</option>)}</select></div>
+    <Panorama casos={base} vista={vista} elegir={(v) => poner({ vista: v })} />
+    {!CONSULTA && <div className="titulo centro"><a className="boton" href="#/nuevo">Crear caso</a></div>}
     <div className={abiertos ? 'filtros' : 'filtros cerrados'}>
       <label className="ancho">Buscar<input type="search" value={q} onChange={(e) => poner({ q: e.target.value })} placeholder="Asunto, entidad, radicado o código" /></label>
       <button className="suave solo-celular" aria-expanded={abiertos} onClick={() => setAbiertos(!abiertos)}>{abiertos ? 'Ocultar filtros' : 'Filtros y orden'}{cuantos > 0 && ` (${cuantos})`}</button>
@@ -85,9 +102,10 @@ export function Casos({ cat, casos }: { cat: Catalogo; casos: Caso[] }) {
       <label>Entidad<select value={entidad} onChange={(e) => poner({ entidad: e.target.value })}><option value="">Todas</option>{cat.entidades.map((e) => <option key={e}>{e}</option>)}</select></label>
       <label>Responsable<select value={persona} onChange={(e) => poner({ persona: Number(e.target.value) })}><option value={0}>Todos</option>{cat.personas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
       <label>Ordenar por<select value={orden} onChange={(e) => poner({ orden: e.target.value as Orden })}>{ORDENES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
-      {filtrado && <button className="suave" onClick={() => poner({ q: '', tema: 0, entidad: '', persona: 0 })}>Quitar filtros</button>}
+      <label>Más vistas<select value={EXTRA.some(([k]) => k === vista) ? vista : ''} onChange={(e) => poner({ vista: e.target.value || 'todos' })}><option value="">Ninguna</option>{EXTRA.map(([k, n, f]) => <option key={k} value={k}>{n} ({base.filter(f).length})</option>)}</select></label>
+
     </div>
-    <p className="tenue cuenta-casos">{visibles.length} {visibles.length === 1 ? 'caso' : 'casos'}</p>
+    <p className="cuenta-casos">{vista === 'todos' ? 'Todos' : VISTAS.find(([k]) => k === vista)![1]}: <b>{visibles.length.toLocaleString('es-CO')}</b> {visibles.length === 1 ? 'caso' : 'casos'}{(filtrado || vista !== 'todos') && <> <button className="enlace" onClick={() => poner({ q: '', tema: 0, entidad: '', persona: 0, vista: 'todos' })}>Ver todos</button></>}</p>
     <Lista key={JSON.stringify(filtros)} casos={visibles} cat={cat} falta={vista === 'completar'} />
   </>;
 }
