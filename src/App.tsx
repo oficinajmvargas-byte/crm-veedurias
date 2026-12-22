@@ -41,7 +41,7 @@ export function App() {
   const salir = async () => { await pedir('/salir', 'POST').catch(() => undefined); olvidarFiltros(); setCasos(null); setYo(null); location.hash = ''; };
   const admin = yo.rol === 'admin';
   const partes = ruta.split('/'), pantalla = partes[0]!;
-  const enlaces: [string, string][] = [['casos', 'Casos'], ['mapa', 'Mapa'], ['para-mi', 'Procesos'], ...(CONSULTA ? [['metricas', 'Análisis']] as [string, string][] : admin ? [['metricas', 'Análisis'], ['veedores', 'Veedores'], ['sin-caso', 'Sin caso']] as [string, string][] : [])];
+  const enlaces: [string, string][] = [['casos', 'Casos'], ['mapa', 'Mapa'], ['para-mi', 'Procesos'], ...(CONSULTA ? [['metricas', 'Análisis']] as [string, string][] : admin ? [['metricas', 'Análisis'], ['veedores', 'Usuarios'], ['sin-caso', 'Sin caso']] as [string, string][] : [])];
 
   return <>
     <header className="barra">

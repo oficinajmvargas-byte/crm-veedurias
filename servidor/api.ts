@@ -10,7 +10,7 @@ import { anotar, buscarRepetidos, principalDe, separar, unir } from './unir.ts';
 
 export type Solicitud = { metodo: string; ruta: string; cuerpo: Record<string, unknown>; token: string | null };
 /** Lo que el servidor hace después de guardar, porque necesita internet. */
-export type Tarea = { tipo: 'sincronizar' } | { tipo: 'recordatorio'; envio: Recordatorio; usuario: number } | { tipo: 'correo'; pendiente: number; asunto: string; texto: string };
+export type Tarea = { tipo: 'sincronizar' } | { tipo: 'recordatorio'; envio: Recordatorio; usuario: number } | { tipo: 'correo'; pendiente: number; codigo: string; asunto: string; texto: string };
 export type Respuesta = { estado: number; datos: unknown; token?: string | null; tarea?: Tarea };
 type Usuario = { id: number; nombre: string; usuario: string; rol: 'admin' | 'veedor'; debe_cambiar: number };
 type Fila = Record<string, any>;
@@ -337,7 +337,7 @@ function resolver(db: DatabaseSync, s: Solicitud): Respuesta {
     correr('DELETE FROM usuarios_por_confirmar WHERE vence < ?', Date.now());
     const pendiente = Number(correr('INSERT INTO usuarios_por_confirmar (datos, codigo, vence, creado_por) VALUES (?,?,?,?)',
       JSON.stringify({ nombre, usuario, rol: c.rol, temas: ids(c.temas ?? []) }), huella(codigo), Date.now() + MINUTOS_CODIGO * 60_000, yo.id).lastInsertRowid);
-    return { ...ok({ pendiente }), tarea: { tipo: 'correo', pendiente, asunto: `Confirmar usuario nuevo: ${nombre.replace(/\s+/g, ' ')}`,
+    return { ...ok({ pendiente }), tarea: { tipo: 'correo', pendiente, codigo, asunto: `Confirmar usuario nuevo: ${nombre.replace(/\s+/g, ' ')}`,
       texto: `${yo.nombre} quiere crear este usuario en el CRM de Veedurías:\n\nNombre: ${nombre}\nUsuario: ${usuario}\nRol: ${c.rol}\n\nCódigo de confirmación: ${codigo}\n\nVence en ${MINUTOS_CODIGO} minutos. Si no lo reconoces, no compartas el código: sin él, el usuario no se crea.` } };
   }
   if (es('POST', /^\/usuarios\/confirmar$/)) {
@@ -352,7 +352,7 @@ function resolver(db: DatabaseSync, s: Solicitud): Respuesta {
     const id = Number(correr('INSERT INTO usuarios (nombre, usuario, clave, rol, creado_en) VALUES (?,?,?,?,?)', d.nombre, d.usuario, cifrarClave(clave), d.rol, ahora).lastInsertRowid);
     ponerTemas('usuario_temas', 'usuario_id', id, d.temas);
     correr('DELETE FROM usuarios_por_confirmar WHERE id = ?', p.id);
-    anotar(db, 'crm', 'Creó un usuario', null, `${d.nombre} (${d.rol}), confirmado con el código del correo.`, yo.id);
+    anotar(db, 'crm', 'Creó un usuario', null, `${d.nombre} (${d.rol}).`, yo.id);
     return ok({ usuario: d.usuario, clave_temporal: clave });
   }
   if ((m = es('PATCH', /^\/usuarios\/(\d+)$/))) {

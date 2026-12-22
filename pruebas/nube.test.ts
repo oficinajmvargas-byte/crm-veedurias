@@ -53,3 +53,13 @@ test('un usuario nuevo pide el código del correo; si el correo falla no se crea
   assert.equal(await sin.conBase((d) => (d.prepare('SELECT count(*) n FROM usuarios_por_confirmar').get() as { n: number }).n), 0);
   n.cerrar(); sin.cerrar();
 });
+test('sin código, solo un admin crea usuarios y recibe la contraseña temporal', async () => {
+  const { a } = await memoria(), n = nubeDe(a, { conexiones: { usuarios_sin_codigo: true } }), jefa = await entrar(n, 'jefa'), ana = await entrar(n, 'ana');
+  const crear = (usuario: string, token: string) => n.ejecutar({ metodo: 'POST', ruta: '/usuarios', cuerpo: { nombre: 'Luz', usuario, rol: 'veedor', temas: [1] }, token });
+  assert.equal((await crear('intrusa', ana)).estado, 403);
+  const r = await crear('luz', jefa), clave = (r.datos as { clave_temporal: string }).clave_temporal;
+  assert.equal(r.estado, 200);
+  const luz = await n.ejecutar({ metodo: 'POST', ruta: '/entrar', cuerpo: { usuario: 'luz', clave }, token: null });
+  assert.equal((await n.ejecutar({ metodo: 'GET', ruta: '/casos', cuerpo: {}, token: luz.token! })).estado, 403, 'primero cambia la contraseña');
+  n.cerrar();
+});

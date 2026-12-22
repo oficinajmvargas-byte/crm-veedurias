@@ -21,3 +21,5 @@ entrada-*.txt
 CLAUDE.md
 AGENTS.md
 .vercel/
+.vercel
+.env*

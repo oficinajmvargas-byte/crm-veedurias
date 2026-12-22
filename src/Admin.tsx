@@ -17,7 +17,11 @@ export function Veedores({ yo, cat, alCambiar, fallo }: { yo: Yo; cat: Catalogo;
     e.preventDefault();
     const form = e.currentTarget, f = Object.fromEntries(new FormData(form)) as Record<string, string>;
     setOcupado(true);
-    try { setPendiente((await pedir<{ pendiente: number }>('/usuarios', 'POST', { ...f, temas })).pendiente); form.reset(); setTemas([]); } catch (x) { fallo(x); }
+    try {
+      const r = await pedir<{ pendiente?: number; usuario?: string; clave_temporal?: string }>('/usuarios', 'POST', { ...f, temas });
+      form.reset(); setTemas([]);
+      if (r.clave_temporal) { setClave({ quien: r.usuario!, clave: r.clave_temporal }); scrollTo(0, 0); await Promise.all([cargar(), alCambiar()]); } else setPendiente(r.pendiente!);
+    } catch (x) { fallo(x); }
     setOcupado(false);
   };
   const confirmar = async (e: FormEvent<HTMLFormElement>) => {
@@ -29,7 +33,7 @@ export function Veedores({ yo, cat, alCambiar, fallo }: { yo: Yo; cat: Catalogo;
     const form = e.currentTarget;
     try { await pedir('/temas', 'POST', { nombre: new FormData(form).get('nombre') }); form.reset(); await alCambiar(); } catch (x) { fallo(x); }
   };
-  return <><h1>Veedores</h1>
+  return <><h1>Usuarios</h1>
     {clave && <p className="nota" role="status">Contraseña temporal de <b>{clave.quien}</b>: <code>{clave.clave}</code><br />Cópiala ahora: no se vuelve a mostrar. Al entrar le pide cambiarla. <button className="suave" onClick={() => setClave(null)}>Ya la copié</button></p>}
     <ul className="personas">{lista?.map((u) => <li key={u.id} className={u.activo ? '' : 'inactivo'}>
       <div><strong>{u.nombre}</strong> <small>@{u.usuario} · {u.rol === 'admin' ? 'Admin' : 'Veedor'}{!u.activo && ' · desactivado'} · {u.abiertos} {u.abiertos === 1 ? 'caso abierto' : 'casos abiertos'}</small>
@@ -40,11 +44,11 @@ export function Veedores({ yo, cat, alCambiar, fallo }: { yo: Yo; cat: Catalogo;
           <button className="suave" onClick={() => cambiar(u, { reiniciar_clave: true })}>Nueva contraseña temporal</button>
           <button className="suave" onClick={() => { if (!u.activo || confirm(`¿Desactivar a ${u.nombre}? Sus casos abiertos quedan sin responsable.`)) void cambiar(u, { activo: !u.activo }); }}>{u.activo ? 'Desactivar' : 'Activar'}</button></>}</p>
       </details></li>)}</ul>
-    <div className="columnas">{pendiente ? <form className="hoja" onSubmit={confirmar}><h2>Confirma el usuario nuevo</h2><p>Enviamos un código de 6 números a los correos de los admins. Vence en 30 minutos.</p><label>Código<input name="codigo" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label><p className="acciones"><button>Confirmar y crear</button><button type="button" className="suave" onClick={() => setPendiente(null)}>Cancelar</button></p></form> : <form className="hoja" onSubmit={crear}><h2>Crear veedor</h2><p className="tenue">Se crea cuando confirmes el código que llega por correo.</p>
+    <div className="columnas">{pendiente ? <form className="hoja" onSubmit={confirmar}><h2>Confirma el usuario nuevo</h2><p>Enviamos un código de 6 números a los correos de los admins. Vence en 30 minutos.</p><label>Código<input name="codigo" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label><p className="acciones"><button>Confirmar y crear</button><button type="button" className="suave" onClick={() => setPendiente(null)}>Cancelar</button></p></form> : <form className="hoja" onSubmit={crear}><h2>Crear usuario</h2><p className="tenue">{cat.usuarios_sin_codigo ? 'Al crearlo verás una contraseña temporal para entregarle a la persona.' : 'Se crea cuando confirmes el código que llega por correo.'}</p>
       <label>Nombre<input name="nombre" required /></label>
       <div className="dos"><label>Usuario (sin espacios)<input name="usuario" autoCapitalize="none" autoComplete="off" pattern="[A-Za-z0-9._\-]{3,60}" required /></label>
-        <label>Rol<select name="rol" defaultValue="veedor"><option value="veedor">Veedor</option><option value="admin">Admin</option></select></label></div>
-      <ElegirTemas cat={cat} valor={temas} cambiar={setTemas} titulo="Skills: tendrá prioridad en estos temas" /><button disabled={ocupado}>{ocupado ? 'Enviando código…' : 'Enviar código'}</button></form>}
+        <label>Nivel<select name="rol" defaultValue="veedor"><option value="veedor">Veedor</option><option value="admin">Admin</option></select></label></div>
+      <ElegirTemas cat={cat} valor={temas} cambiar={setTemas} titulo="Skills: tendrá prioridad en estos temas" /><button disabled={ocupado}>{cat.usuarios_sin_codigo ? (ocupado ? 'Creando…' : 'Crear usuario') : ocupado ? 'Enviando código…' : 'Enviar código'}</button></form>}
     <form className="hoja" onSubmit={nuevoTema}><h2>Agregar un tema</h2><p className="tenue">Los temas sirven para clasificar casos y como skills.</p><label>Nombre del tema<input name="nombre" maxLength={80} required /></label><button className="suave">Agregar</button></form></div></>;
 }
 

@@ -63,6 +63,15 @@ Van en `conexiones.json`, junto a la base y fuera del repositorio. Lo que falte 
 - **Drive:** instala `conectores/drive.gs` en Google Apps Script como aplicación web. Revisa cada hora y solo lee nombres.
 - Las revisiones corren mientras el servidor esté encendido. También hay un botón «Revisar ahora».
 
+## En internet, con Vercel
+
+`npm run vercel` arma la carpeta que se publica y `vercel deploy --prebuilt --prod` la sube. La base completa se guarda en Postgres (Neon) con número de versión, para no perder cambios hechos al mismo tiempo (`servidor/nube.ts`), con una copia por día de las últimas dos semanas.
+
+- Variables privadas del proyecto: `DATABASE_URL`, `CRM_CONEXIONES` (el mismo contenido de `conexiones.json`), `CRM_AVISOS` (claves de los avisos) y `CRON_SECRET`.
+- `"usuarios_sin_codigo": true` en las conexiones: un admin crea usuarios sin el código por correo.
+- Primera carga: `DATABASE_URL=… node importar/estrenar.ts crm.sqlite`. No reemplaza una base que ya exista.
+- La revisión de la app, los recordatorios y los avisos corren una vez al día, después de las 7 a. m.
+
 ## Usarlo en un computador
 
 Necesita Node 24 o más nuevo.

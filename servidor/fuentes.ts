@@ -6,7 +6,7 @@ import type { ConfigCorreo } from './correo.ts';
 import type { ConfigRespaldo } from './respaldo.ts';
 import { recibirDrive, recibirReportes, type ArchivoDrive, type ReporteApp } from './unir.ts';
 
-export type Conexiones = { app?: string; drive?: { url: string; clave: string }; correo?: ConfigCorreo; avisos_mac?: boolean; respaldo?: ConfigRespaldo };
+export type Conexiones = { app?: string; drive?: { url: string; clave: string }; correo?: ConfigCorreo; avisos_mac?: boolean; usuarios_sin_codigo?: boolean; respaldo?: ConfigRespaldo };
 export const leerConexiones = (archivo: string): Conexiones => (existsSync(archivo) ? (JSON.parse(readFileSync(archivo, 'utf8')) as Conexiones) : {});
 
 const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');

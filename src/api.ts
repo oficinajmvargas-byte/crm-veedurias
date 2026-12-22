@@ -2,7 +2,7 @@
 import { CONSULTA, leer } from './consulta.ts';
 export type Yo = { id: number; nombre: string; usuario: string; rol: 'admin' | 'veedor'; debe_cambiar: number; temas: number[] };
 export type Persona = { id: number; nombre: string; temas: number[] };
-export type Catalogo = { estados: string[]; prioridades: string[]; temas: { id: number; nombre: string }[]; entidades: string[]; personas: Persona[]; correo_listo?: boolean; avisos_mac?: boolean; clave_avisos?: string };
+export type Catalogo = { estados: string[]; prioridades: string[]; temas: { id: number; nombre: string }[]; entidades: string[]; personas: Persona[]; correo_listo?: boolean; avisos_mac?: boolean; usuarios_sin_codigo?: boolean; clave_avisos?: string };
 export type Caso = {
   id: number; entidad: string; asunto: string; radicados: string; pista_radicado: string | null; estado: string; prioridad: string; responsable_id: number | null; responsable: string | null;
   ultima_actuacion: string; plazo: number; siguiente_paso: string; observacion: string; carpeta_url: string | null; temas: number[]; documentos: number; correos: number;

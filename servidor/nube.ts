@@ -66,13 +66,15 @@ export function crearNube(almacen: Almacen, extras: Extras, esquema: string) {
 
   async function ejecutar(s: Solicitud): Promise<Respuesta> {
     const { tarea, ...r } = await conBase((d) => atender(d, s));
-    if (s.ruta === '/catalogo' && r.estado === 200) return { ...r, datos: { ...(r.datos as object), correo_listo: correoListo, avisos_mac: false, clave_avisos: extras.clave_avisos } };
+    if (s.ruta === '/catalogo' && r.estado === 200) return { ...r, datos: { ...(r.datos as object), correo_listo: correoListo, usuarios_sin_codigo: Boolean(con.usuarios_sin_codigo), avisos_mac: false, clave_avisos: extras.clave_avisos } };
     if (tarea?.tipo === 'recordatorio') {
       try { await mandar(con.correo, tarea.envio.asunto, tarea.envio.texto, conAdmins(con.correo, tarea.envio.para)); }
       catch (e) { return { estado: 502, datos: { error: `No salió el recordatorio. ${e instanceof Error ? e.message : ''}` } }; }
       await conBase((d) => marcarEnviado(d, tarea.envio, tarea.usuario));
     }
     if (tarea?.tipo === 'sincronizar') return { ...r, datos: await conBase(async (d) => ({ ...enBloque(d, () => revisarExistentes(d)), fuentes: await sincronizar(d, con) })) };
+    // Con «usuarios_sin_codigo» basta con que lo cree un admin: se confirma de una vez y se entrega la contraseña temporal.
+    if (tarea?.tipo === 'correo' && con.usuarios_sin_codigo) return conBase((d) => atender(d, { metodo: 'POST', ruta: '/usuarios/confirmar', cuerpo: { pendiente: tarea.pendiente, codigo: tarea.codigo }, token: s.token }));
     if (tarea?.tipo === 'correo') {
       try { await mandar(con.correo, tarea.asunto, tarea.texto); }
       catch (e) {
