@@ -9,7 +9,8 @@ import { Lista } from './Casos.tsx';
 const BOGOTA: [number, number] = [4.655, -74.09];
 function crearMapa(el: HTMLElement, centro: [number, number], zoom: number) {
   const m = L.map(el, { scrollWheelZoom: false }).setView(centro, zoom);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(m);
+  // OpenStreetMap bloquea las imágenes si no sabe qué sitio las pide; solo recibe el dominio.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: '© colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(m);
   return m;
 }
 const TIPOS = [['lugar', 'Lugar nombrado o marcado'], ['localidad', 'Localidad'], ['sede', 'Sede de la entidad']] as const;
