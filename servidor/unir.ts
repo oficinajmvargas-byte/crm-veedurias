@@ -3,6 +3,7 @@
 // misma carpeta, o mismo problema en el mismo sitio y en la misma época). Si solo se parece, se sugiere y decide una persona.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { radicadosDe } from '../importar/limpiar.ts';
+import { buscarEntidad, casoPorNumero, casosPorCodigo, cerrarConArchivos, deBogota } from './organizar.ts';
 
 export type ReporteApp = { id: string; tipo: string; descripcion: string; lat: number; lon: number; direccion: string | null; creado: string };
 export type ArchivoDrive = { id: string; nombre: string; tipo: string; modificado: string; padres: { id: string; nombre: string }[] };
@@ -139,26 +140,47 @@ export function recibirReportes(db: DatabaseSync, lista: ReporteApp[]) {
 
 export function recibirDrive(db: DatabaseSync, lista: ArchivoDrive[]) {
   const { una, todas, correr } = ayudas(db);
-  const r = { nuevos: 0, unidos: 0, sugeridos: 0, sin_caso: 0 };
+  const r = { nuevos: 0, unidos: 0, sugeridos: 0, sin_caso: 0, terminados: 0 };
   const carpetas = new Map<string, number>();
   for (const c of todas('SELECT id, carpeta_url FROM casos WHERE carpeta_url IS NOT NULL')) carpetas.set(String(c.carpeta_url).split('/').pop()!.split('?')[0]!, c.id);
+  const conCarpeta = new Set(carpetas.values()), porNumero = casoPorNumero(db), entidadDelCaso = new Map<number, number>();
   const porRadicado = new Map<string, Set<number>>();
-  const casos = todas('SELECT c.id, c.asunto, coalesce(c.asunto_original, c.asunto) original, c.radicados, e.nombre entidad FROM casos c JOIN entidades e ON e.id = c.entidad_id');
+  const casos = todas('SELECT c.id, c.entidad_id, c.asunto, coalesce(c.asunto_original, c.asunto) original, c.radicados, e.nombre entidad FROM casos c JOIN entidades e ON e.id = c.entidad_id');
+  for (const c of casos) entidadDelCaso.set(c.id, c.entidad_id);
   for (const c of casos) for (const x of radicadosDe(`${c.original} ${c.radicados}`)) porRadicado.set(x, (porRadicado.get(x) ?? new Set()).add(principalDe(db, c.id)));
+  // Los números que traen los correos ya unidos a un caso también sirven para reconocer sus archivos.
+  const escritos = new Set(porRadicado.keys());
+  for (const [x, m] of casosPorCodigo(db)) if (!porRadicado.has(x)) porRadicado.set(x, new Set(m.keys()));
+  const entidadDe = buscarEntidad(db);
   for (const a of lista) {
-    if (una('SELECT 1 FROM documentos WHERE id = ?', a.id)) { correr('UPDATE documentos SET nombre = ?, modificado = ? WHERE id = ?', a.nombre, a.modificado, a.id); continue; }
-    r.nuevos++;
-    const guardar = (caso: number | null) => correr('INSERT INTO documentos VALUES (?,?,?,?,?,?)', a.id, a.nombre, a.tipo, a.padres[0]?.nombre ?? null, a.modificado, caso);
+    const ya = una('SELECT caso_id FROM documentos WHERE id = ?', a.id);
+    if (ya) correr('UPDATE documentos SET nombre = ?, modificado = ? WHERE id = ?', a.nombre, a.modificado, a.id);
+    if (ya?.caso_id) continue;
+    if (!ya) r.nuevos++;
+    // Uno que ya estaba sin caso se vuelve a intentar: puede que ahora sí haya cómo reconocerlo.
+    const guardar = (caso: number | null) => { if (!ya) correr('INSERT INTO documentos VALUES (?,?,?,?,?,?)', a.id, a.nombre, a.tipo, a.padres[0]?.nombre ?? null, a.modificado, caso); else if (caso) correr('UPDATE documentos SET caso_id = ? WHERE id = ?', caso, a.id); };
     const ruta = [{ id: a.id, nombre: a.nombre }, ...a.padres];
     const deCarpeta = ruta.map((p) => carpetas.get(p.id)).find((x) => x);
-    const deRadicado = ruta.map((p) => new Set([...radicadosDe(p.nombre)].flatMap((x) => [...(porRadicado.get(x) ?? [])]))).find((s) => s.size === 1);
-    const caso = deCarpeta ? principalDe(db, deCarpeta) : deRadicado ? [...deRadicado][0]! : null;
+    const nivel = ruta.findIndex((p) => entidadDe(p.nombre)), entidad = nivel > 0 ? entidadDe(ruta[nivel]!.nombre) : null;
+    // El mismo número de «Bogotá te escucha» lo contestan varias entidades: solo vale junto con la entidad de la carpeta.
+    const deRadicado = ruta.slice(0, nivel > 0 ? nivel : undefined).map((p) => new Set([...radicadosDe(p.nombre)].flatMap((x) => {
+      const l = [...(porRadicado.get(x) ?? [])], suyos = entidad ? l.filter((c) => entidadDelCaso.get(c) === entidad) : l;
+      if (!deBogota(x) || !entidad) return suyos.length || !entidad ? suyos : escritos.has(x) ? l : []; // de otra entidad solo se acepta el radicado escrito en el caso
+      const n = suyos.length ? null : porNumero(x, entidad);
+      return n ? [n] : suyos;
+    }))).find((s) => s.size === 1);
+    // Carpeta de la entidad → carpeta del tema: vale si el nombre es casi igual al asunto, o es ese asunto recortado, y señala un solo caso que no tenga ya otra carpeta.
+    const tema = nivel > 0 ? ruta[nivel - 1]!.nombre : '', corto = palabras(tema);
+    const deEntidad = nivel > 0 ? casos.filter((c) => c.entidad_id === entidad && !conCarpeta.has(c.id)).map((c) => { const s = palabras(c.asunto); return { id: principalDe(db, c.id), p: Math.max(parecido(tema, c.asunto), corto.size >= 2 && [...corto].every((x) => s.has(x)) ? 0.6 : 0) }; }).filter((x) => x.p >= 0.6).sort((x, y) => y.p - x.p) : [];
+    const deTema = deEntidad[0] && !deEntidad.some((x) => x.id !== deEntidad[0]!.id && x.p === deEntidad[0]!.p) ? deEntidad[0].id : null;
+    const caso = deCarpeta ? principalDe(db, deCarpeta) : deRadicado ? [...deRadicado][0]! : deTema;
     guardar(caso);
-    if (caso) { anotar(db, 'drive', 'Unió un archivo del Drive', caso, `«${a.nombre}» (${deCarpeta ? 'está en la carpeta del caso' : 'tiene el mismo radicado'}).`); r.unidos++; continue; }
+    if (caso) { anotar(db, 'drive', 'Unió un archivo del Drive', caso, `«${a.nombre}» (${deCarpeta ? 'está en la carpeta del caso' : deRadicado ? 'tiene el mismo radicado' : 'misma entidad y mismo tema'}).`); r.unidos++; continue; }
     const mejor = casos.map((c) => ({ id: c.id as number, p: Math.max(...ruta.slice(0, 3).map((p) => parecido(p.nombre, c.asunto))) })).filter((x) => x.p >= 0.5).sort((x, y) => y.p - x.p);
     // Si varios casos empatan (la misma petición a muchas entidades) no se adivina.
     if (mejor[0] && mejor[0].p > (mejor[1]?.p ?? 0)) { if (sugerir(db, 'documento', principalDe(db, mejor[0].id), a.id, `El nombre se parece al asunto (${Math.round(mejor[0].p * 100)} %).`)) r.sugeridos++; }
     else r.sin_caso++;
   }
+  r.terminados = cerrarConArchivos(db);
   return r;
 }
