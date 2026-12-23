@@ -22,7 +22,7 @@ function preparar() {
     INSERT INTO caso_correos VALUES (1,'${id(1)}');`);
   return db;
 }
-const casosDe = (db: ReturnType<typeof preparar>, n: number) => db.prepare('SELECT caso_id FROM caso_correos WHERE correo_id = ? ORDER BY 1').all(id(n)).map((x) => x.caso_id);
+const casosDe = (db: ReturnType<typeof preparar>, n: number) => db.prepare('SELECT caso_id FROM caso_correos JOIN casos c ON c.id = caso_id WHERE correo_id = ? AND c.asunto <> \'Correos por identificar\' ORDER BY 1').all(id(n)).map((x) => x.caso_id);
 
 const estado = (db: ReturnType<typeof preparar>, n: number) => (db.prepare('SELECT estado FROM casos WHERE id = ?').get(n) as { estado: string }).estado;
 const entregar = (db: ReturnType<typeof preparar>, l: object[]) => ({ ...recibir(db, { correos: l }, YO), ...recibir(db, { organizar: {} }, YO) });
@@ -37,6 +37,29 @@ test('un correo nuevo se une por radicado o conversación, y si hay duda queda s
   assert.deepEqual([10, 11, 12, 13, 15, 16, 17].map((n) => casosDe(db, n)), [[1], [1], [2], [], [], [], []]);
   assert.equal(db.prepare('SELECT 1 FROM correos WHERE id = ?').get(id(14)), undefined);
   assert.deepEqual([1, 2, 3].map((n) => estado(db, n)), ['Respondida', 'Respondida', 'Pendiente de respuesta']);
+});
+test('lo que no se identifica se guarda en su entidad y pasa solo a su caso cuando llega algo que lo aclara', () => {
+  const db = preparar(), guardado = (n: number) => db.prepare("SELECT e.nombre FROM caso_correos k JOIN casos c ON c.id = k.caso_id JOIN entidades e ON e.id = c.entidad_id WHERE k.correo_id = ? AND c.asunto = 'Correos por identificar'").all(id(n)).map((x) => x.nombre);
+  db.exec("INSERT INTO entidades VALUES (3,'Por identificar')");
+  entregar(db, [correo(60, { asunto: 'Radicado recibido', codigos: ['2026ER000555'] }), correo(61, { asunto: 'Aviso', de: 'x@nueva.gov.co', codigos: ['2026ZZ000556'] })]);
+  assert.deepEqual([guardado(60), guardado(61), guardado(2)], [['IDU'], ['Por identificar'], ['IDU']]);
+  assert.ok((recibir(db, { ids: [] }, YO) as { abrir?: string[] }).abrir?.includes(id(60)) ?? true);
+  // Repetir no crea otro caso, y un número guardado no arrastra a otros correos.
+  entregar(db, [correo(62, { asunto: 'Otro aviso', codigos: ['2026ER000555'] })]);
+  assert.deepEqual([guardado(60), guardado(62), db.prepare("SELECT count(*) n FROM casos WHERE asunto = 'Correos por identificar'").get()!.n], [['IDU'], ['IDU'], 2]);
+  // La respuesta cita el número del acuse y el radicado del caso: los dos salen de «por identificar».
+  entregar(db, [correo(63, { asunto: 'Respuesta 2026ER000001', codigos: ['2026ER000555'] })]);
+  assert.deepEqual([60, 62, 63].map((n) => casosDe(db, n)), [[1], [1], [1]]);
+  // También sirve el número que la oficina escribió en la carpeta del Drive.
+  db.exec("INSERT INTO documentos (id,nombre,tipo,carpeta,modificado,caso_id) VALUES ('D1','oficio.pdf','PDF','Puentes – 2026ZZ000556','2026-12-20',3)");
+  recibir(db, { organizar: {} }, YO);
+  assert.deepEqual(casosDe(db, 61), [3]);
+});
+test('un aviso de «Bogotá te escucha» sin firma va al caso del mismo tema de la Secretaría General', () => {
+  const db = preparar(), n = '9000012026', de = 'avisoinformativo_sdqs@alcaldia.gov.co';
+  db.exec("INSERT INTO entidades VALUES (4,'Sec. General Alcaldía Mayor'); INSERT INTO casos (id,entidad_id,asunto,radicados,estado,prioridad,ultima_actuacion,creado_en) VALUES (4,1,'Compra de vehículos oficiales y motos (2024–2026)','','Pendiente de respuesta','Alta','2026-10-01','x'),(5,4,'Compra de vehículos oficiales y motos (2024–2026)','','Pendiente de respuesta','Alta','2026-10-01','x')");
+  entregar(db, [correo(70, { asunto: 'Radicación', codigos: [n], asuntos: ['compra de vehiculos oficiales y motos'] }), correo(71, { de, asunto: 'Notificación de gestión cierre por no competencia', peticion: n })]);
+  assert.deepEqual([casosDe(db, 71), estado(db, 5)], [[5], 'Pendiente de respuesta']);
 });
 test('la cadena petición → registro → respuesta une sin repetir el tema, aunque lleguen en desorden', () => {
   const db = preparar();
@@ -85,6 +108,8 @@ test('los archivos del Drive entran, y un fallo queda a la vista', () => {
 test('los correos se limpian y se clasifican', () => {
   assert.equal(limpiarCorreos([{ id: '../x', fecha: '2026-12-20' }, { id: id(1), fecha: 'ayer' }, null]).length, 0);
   const t = (asunto: string, de = 'a@idu.gov.co') => tipoDeCorreo({ de, asunto, para: [] }, YO);
+  const traslado = (adjuntos: string[]) => tipoDeCorreo({ de: 'a@idu.gov.co', asunto: 'RE: Comunicación Oficial N° 2-2026-00001', para: [], adjuntos }, YO);
+  assert.deepEqual([traslado(['image.png', '2-2026-00001_1.pdf']), traslado(['oficio de respuesta.pdf'])], ['Acuse / radicado', 'Respuesta de entidad']);
   assert.deepEqual([t('Derecho de petición', YO), t('Traslado por competencia'), t('Respuesta automática'), t('Respuesta definitiva'), t('Fallo de tutela'), t('Encuesta'), t('Undeliverable', 'postmaster@idu.gov.co')],
     ['Petición enviada', 'Traslado', 'Acuse / radicado', 'Respuesta de entidad', 'Tutela y actuación judicial', 'Otro correo de entidad', 'Rebote (no entregado)']);
 });
