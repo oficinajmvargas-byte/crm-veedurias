@@ -5,6 +5,7 @@ import { randomInt } from 'node:crypto';
 import { cifrarClave, claveCorrecta, claveTemporal, huella, nuevoToken } from './claves.ts';
 import { alerta, diasHabiles, hoyBogota } from './dias.ts';
 export { alerta };
+import { DE_UN_CASO, GUARDADOS, SIN_CASO } from './organizar.ts';
 import { recordatorioDe, type Recordatorio } from './recordatorios.ts';
 import { anotar, buscarRepetidos, principalDe, separar, unir } from './unir.ts';
 
@@ -392,14 +393,9 @@ function resolver(db: DatabaseSync, s: Solicitud): Respuesta {
   if (es('POST', /^\/sincronizar$/)) return { ...ok(), tarea: { tipo: 'sincronizar' } };
   if (es('GET', /^\/sueltos$/)) return ok({
     correos: todas(`SELECT m.id, m.fecha, m.tipo, m.asunto, m.remitente, coalesce(e.nombre, m.entidad_texto) entidad,
-      -- Un acuse que solo trae un número no dice a qué petición pertenece: espera a que llegue algo que cite ese número.
-      (m.tipo = 'Acuse / radicado' OR (m.tipo IN ('Otro correo de entidad','Respuesta de entidad') AND (m.asunto LIKE 'PQRS %' OR m.asunto LIKE 'Recepci_n de Solicitud%' OR m.asunto LIKE 'Reclasificaci_n de la Solicitud%' OR m.asunto LIKE 'Se ha recibido su Correo%' OR m.asunto LIKE 'Se ha creado una nueva solicitud%' OR m.asunto LIKE 'Su solicitud ha sido registrada%' OR m.asunto LIKE 'Radicaci_n de correspondencia%' OR m.asunto GLOB '*[0-9] - [0-9]* 2026')))
-        AND NOT EXISTS (SELECT 1 FROM correo_pistas p WHERE p.correo_id = m.id AND p.tipo = 'tema') espera FROM correos m LEFT JOIN entidades e ON e.id = m.entidad_id
-      WHERE NOT EXISTS (SELECT 1 FROM caso_correos k WHERE k.correo_id = m.id)
-      -- Las notas del equipo y los avisos de la cuenta (usuario creado, recordatorios) no son de un caso.
-      AND m.tipo <> 'Interno del equipo' AND m.asunto NOT LIKE 'Registro exitoso de peticionario%' AND m.asunto NOT LIKE 'Asignaciones en el Sistema%' AND m.asunto NOT LIKE '%recuperaci_n de login%' AND m.asunto NOT LIKE '%encuesta%' AND m.asunto NOT LIKE '%C_mo te fue con%' AND m.asunto NOT LIKE '%c_digo de validaci_n%' AND m.asunto NOT LIKE 'Verificaci_n Email%' AND m.asunto NOT LIKE 'Recall:%' AND m.remitente NOT LIKE '%@email.openai.com'
-      -- Lo que la oficina escribe a otras personas (reuniones, universidad, compras) tampoco.
-      AND m.tipo <> 'Enviado por la oficina (otro)' ORDER BY m.fecha DESC`),
+      -- «guardado»: está en «Correos por identificar» de su entidad, a la espera de algo que lo identifique.
+      EXISTS (SELECT 1 FROM caso_correos k WHERE k.correo_id = m.id) guardado FROM correos m LEFT JOIN entidades e ON e.id = m.entidad_id
+      WHERE ${SIN_CASO} AND ${DE_UN_CASO} ORDER BY m.fecha DESC`),
     documentos: todas(`SELECT id, nombre, tipo, carpeta, modificado FROM documentos WHERE caso_id IS NULL AND tipo NOT IN ('Carpeta','Video')
       -- Los guiones y la firma son material de la oficina, no documentos de un caso.
       AND coalesce(carpeta, '') NOT LIKE 'Guion%' AND NOT (tipo = 'Imagen' AND nombre LIKE '%firma.%') ORDER BY modificado DESC`),
@@ -408,7 +404,7 @@ function resolver(db: DatabaseSync, s: Solicitud): Respuesta {
     const f = casoVivo(String(principalDe(db, Number(c.caso))));
     const tipo = c.tipo === 'correo' ? 'correo' : 'documento', id = texto(c.id, 100, 'id');
     exigir(una(`SELECT 1 FROM ${tipo === 'correo' ? 'correos' : 'documentos'} WHERE id = ?`, id), 404, 'Ese elemento no existe.');
-    if (tipo === 'correo') correr('INSERT OR IGNORE INTO caso_correos VALUES (?,?)', f.id, id);
+    if (tipo === 'correo') { correr('DELETE FROM caso_correos WHERE correo_id = ? AND caso_id IN (SELECT id FROM casos WHERE asunto = ?)', id, GUARDADOS); correr('INSERT OR IGNORE INTO caso_correos VALUES (?,?)', f.id, id); }
     else correr('UPDATE documentos SET caso_id = ? WHERE id = ?', f.id, id);
     registrar(f.id, 'cambio', `Vinculó un ${tipo}`);
     return ok();

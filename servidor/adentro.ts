@@ -4,7 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { radicadosDe } from '../importar/limpiar.ts';
-import { ayudante, buscarEntidad, clave, esRadicado, tutelasDe } from './organizar.ts';
+import { ayudante, buscarEntidad, clave, esRadicado, SIN_CASO, tutelasDe } from './organizar.ts';
 
 export type Adentro = { id: string; textos: string[] };
 const PAGINAS = 4;
@@ -60,5 +60,5 @@ export function revisarAdentro(db: DatabaseSync, l: Adentro[]): { revisados: num
   return { revisados };
 }
 /** Los que siguen sin caso y nunca se abrieron, del más nuevo al más viejo. */
-export const POR_ABRIR = `SELECT id FROM correos m WHERE tipo NOT IN ('Interno del equipo','Enviado por la oficina (otro)') AND NOT EXISTS (SELECT 1 FROM caso_correos k WHERE k.correo_id = m.id)
+export const POR_ABRIR = `SELECT id FROM correos m WHERE tipo NOT IN ('Interno del equipo','Enviado por la oficina (otro)') AND ${SIN_CASO}
   AND NOT EXISTS (SELECT 1 FROM correo_pistas p WHERE p.correo_id = m.id AND p.tipo = 'adentro') AND NOT EXISTS (SELECT 1 FROM correo_pistas p WHERE p.correo_id = m.id AND p.tipo = 'leido' AND p.valor = '0') ORDER BY fecha DESC LIMIT 400`;

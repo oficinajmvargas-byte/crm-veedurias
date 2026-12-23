@@ -18,7 +18,7 @@ const PUBLICO = /(^|\.)(gov|gob|mil)\.co$/;
 const REBOTE = /^(mailer-daemon|postmaster)@/;
 
 /** Los nombres son los mismos que usa la oficina en su tracker. */
-export function tipoDeCorreo(c: { de: string; asunto: string; para: string[] }, oficina: string): string {
+export function tipoDeCorreo(c: { de: string; asunto: string; para: string[]; adjuntos?: string[] }, oficina: string): string {
   const a = plano(c.asunto);
   if (c.de === oficina) {
     if (/solicitud de respuesta integral|reitera/.test(a)) return 'Reiteración (solicitud de respuesta integral)';
@@ -31,6 +31,9 @@ export function tipoDeCorreo(c: { de: string; asunto: string; para: string[] }, 
   if (/traslad|remision por competencia/.test(a)) return 'Traslado';
   if (/prorroga|parcial|ampliacion de(l)? termino/.test(a)) return 'Respuesta parcial o prórroga';
   if (/notificacion de casos? solucionado|respuesta automatica|registro exitoso|radicacion exitosa|acuse|confirmacion|automatic reply|ha sido radicad|registro (de )?(su )?(peticion|solicitud)/.test(a)) return 'Acuse / radicado';
+  // «RE: Comunicación Oficial N° …» sin un oficio propio: solo dicen que les llegó el traslado de la Secretaría General.
+  const oficio = /^(?:re|rv|fwd?):\s*comunicacion oficial n\S*\s*([\d-]+)/.exec(a)?.[1];
+  if (oficio && !/@alcaldiabogota\.gov\.co$/.test(c.de) && !(c.adjuntos ?? []).some((x) => !/\.(png|jpe?g|gif)$/i.test(x.trim()) && !x.includes(oficio))) return 'Acuse / radicado';
   if (/respuesta|\brta\b|contestacion|comunicacion oficial|definitiva/.test(a)) return 'Respuesta de entidad';
   if (/radicad/.test(a)) return 'Acuse / radicado';
   return 'Otro correo de entidad';
