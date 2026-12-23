@@ -26,6 +26,17 @@ export const LARGO_TEMA = 32;
 /** Dentro del texto solo cuentan los números que parecen radicado (llevan el año): así no se confunden con teléfonos o NIT. */
 export const esRadicado = (x: string) => /20(2[4-9])/.test(x) && !/^20\d{6}$/.test(x) && radicadosDe(x).size > 0;
 
+/** Número de tutela, escrito de cualquiera de las formas que usan los juzgados → «TUTELA-2026-2222»; el de «tutela en línea» → «LINEA-1111111». */
+export function tutelasDe(t: string, esTutela = /tutela/i.test(t)): Set<string> {
+  const r = new Set<string>(); if (!esTutela) return r;
+  for (const x of t.replace(/(\d)\s*-\s*(?=\d)/g, '$1-').match(/\d[\d-]{5,34}\d/g) ?? []) {
+    const n = x.replace(/-/g, ''), m = /^\d{12}(20\d\d)(\d{5})\d{0,2}$/.exec(n) ?? /^\d{2}(20\d\d)(\d{5})00$/.exec(n) ?? /^(20[2-3]\d)-0*(\d{2,5})(?:-\d\d)?$/.exec(x);
+    if (m && Number(m[2]) > 31) r.add(`TUTELA-${m[1]}-${Number(m[2])}`);
+  }
+  for (const x of t.matchAll(/tutela(?: en l[ií]nea)?(?: con n[uú]mero| n[uú]mero| no\.?| n[°º]\.?)?\s*:?\s*(4\d{6})\b/gi)) r.add(`LINEA-${x[1]}`);
+  return r;
+}
+
 export function ayudante(db: DatabaseSync) {
   return { una: (sql: string, ...p: SQLInputValue[]) => db.prepare(sql).get(...p) as Fila | undefined, todas: (sql: string, ...p: SQLInputValue[]) => db.prepare(sql).all(...p) as Fila[], correr: (sql: string, ...p: SQLInputValue[]) => db.prepare(sql).run(...p) };
 }
@@ -60,7 +71,10 @@ export function buscarEntidad(db: DatabaseSync) {
     if (c.length === 1) return c[0]!.id;
     // «Instituto … – IDPC»: la sigla del final, o el mismo nombre sin «S.A.», «de Bogotá», etc.
     const sigla = /[–-]\s*([\p{L}]{3,8})$/u.exec(t)?.[1], n2 = nucleo(t.replace(/\s+–\s*[\p{L}]{3,8}$/u, '')), s = l.filter((e) => (sigla && clave(e.nombre) === clave(sigla)) || clave(e.nombre) === SIGLAS[n2] || nucleo(e.nombre) === n2);
-    return s.length === 1 ? s[0]!.id : null;
+    if (s.length === 1) return s[0]!.id;
+    // «Orquesta Filarmónica de Bogotá - OFB»: el nombre del CRM viene completo dentro del largo. Si caben dos, gana el más largo.
+    const dentro = l.map((e) => ({ id: e.id as number, n: nucleo(e.nombre) })).filter((e) => e.n.length >= 3 && !e.n.startsWith('sec ') && ` ${nucleo(t)} `.includes(` ${e.n} `)).sort((x, y) => y.n.length - x.n.length);
+    return dentro[0] && dentro[0].n.length > (dentro[1]?.n.length ?? 0) ? dentro[0].id : null;
   };
 }
 
@@ -71,6 +85,7 @@ export function casosPorCodigo(db: DatabaseSync): Map<string, Map<number, number
   const casos = todas('SELECT id, entidad_id, coalesce(asunto_original, asunto) t, radicados FROM casos');
   for (const c of casos) entidad.set(c.id, c.entidad_id);
   for (const c of casos) for (const x of radicadosDe(`${c.t} ${c.radicados}`)) poner(x, principalDe(db, c.id));
+  for (const c of casos) for (const x of tutelasDe(`${c.t} ${/tutela/i.test(c.t) ? c.radicados : ''}`)) poner(x, principalDe(db, c.id));
   // Un número que sale en muchos correos es de una firma o una norma, no de un caso.
   const usos = new Map<string, Set<string>>(), sumar = (x: string, id: string) => usos.set(x, (usos.get(x) ?? new Set()).add(id));
   const codigos = [...todas("SELECT correo_id id, valor FROM correo_pistas WHERE tipo = 'codigo'"), ...todas("SELECT id, coalesce(radicados,'') || ' ' || asunto valor FROM correos").flatMap((c) => [...radicadosDe(c.valor)].map((valor) => ({ id: c.id, valor })))];
@@ -86,12 +101,15 @@ export function casosPorCodigo(db: DatabaseSync): Map<string, Map<number, number
 
 /** Número de «Bogotá te escucha» → tema, según los correos que traen los dos. Vale si un tema gana con claridad. */
 function temasPorNumero(pistas: Iterable<{ tipo: string; valor: string }[]>): Map<string, string> {
-  const cuenta = new Map<string, Map<string, number>>(), r = new Map<string, string>();
+  const cuenta = new Map<string, Map<string, number>>(), juntos = new Map<string, Set<string>>(), r = new Map<string, string>();
   for (const l of pistas) {
     const t = l.filter((p) => p.tipo === 'asunto' && p.valor.length >= LARGO_TEMA), n = l.filter((p) => p.tipo === 'codigo' && deBogota(p.valor));
     if (t.length === 1 && n.length === 1) { const m = cuenta.get(n[0]!.valor) ?? new Map<string, number>(); cuenta.set(n[0]!.valor, m.set(t[0]!.valor, (m.get(t[0]!.valor) ?? 0) + 1)); }
+    // Un correo que contesta varios números a la vez dice el tema de todos; solo se usa si no hay nada más claro.
+    else if (t.length === 1 && n.length > 1 && n.length <= 4) for (const x of n) juntos.set(x.valor, (juntos.get(x.valor) ?? new Set<string>()).add(t[0]!.valor));
   }
   for (const [n, m] of cuenta) { const [a, b] = [...m].sort((x, y) => y[1] - x[1]); if (!b || a![1] >= 3 * b[1]) r.set(n, a![0]); }
+  for (const [n, s] of juntos) if (!cuenta.has(n) && s.size === 1) r.set(n, [...s][0]!);
   return r;
 }
 function pistasPorCorreo(db: DatabaseSync) {
@@ -105,21 +123,40 @@ export function casoPorNumero(db: DatabaseSync): (numero: string, entidad: numbe
   return (numero, entidad) => { const t = temas.get(numero), l = t ? [...new Set(casos.filter((c) => c.entidad_id === entidad && clave(c.asunto) === t).map((c) => principalDe(db, c.id)))] : []; return l.length === 1 ? l[0]! : null; };
 }
 
+/** Número de «Bogotá te escucha» → el caso donde se registró esa petición: el que lo tiene escrito o al que se unió su aviso de registro. */
+function casoDeCadaPeticion(db: DatabaseSync): Map<string, number> {
+  const { todas } = ayudante(db), escrito = new Map<string, Set<number>>(), registro = new Map<string, Set<number>>(), r = new Map<string, number>();
+  const poner = (m: Map<string, Set<number>>, x: string, caso: number) => m.set(x, (m.get(x) ?? new Set<number>()).add(principalDe(db, caso)));
+  for (const c of todas('SELECT id, coalesce(asunto_original, asunto) t, radicados FROM casos')) for (const x of radicadosDe(`${c.t} ${c.radicados}`)) if (deBogota(x)) poner(escrito, x, c.id);
+  for (const k of todas("SELECT p.valor, k.caso_id FROM correo_pistas p JOIN correos m ON m.id = p.correo_id JOIN caso_correos k ON k.correo_id = m.id JOIN casos c ON c.id = k.caso_id WHERE p.tipo = 'peticion' AND m.asunto LIKE 'Registro exitoso de petici_n' AND m.entidad_id = c.entidad_id")) poner(registro, k.valor, k.caso_id);
+  for (const m of [escrito, registro]) for (const [x, s] of m) if (s.size === 1 && !r.has(x)) r.set(x, [...s][0]!);
+  return r;
+}
+
 /** Une todo lo que se pueda y repite hasta que no salga nada nuevo, porque cada unión da pistas para la siguiente. */
 export function organizar(db: DatabaseSync, oficina: string): { unidos: number; terminados: number } {
   const { una, todas, correr } = ayudante(db), dominios = entidadesPorDominio(db), entidadDeCaso = new Map(todas('SELECT id, entidad_id FROM casos').map((c) => [c.id as number, c.entidad_id as number]));
   const yaUnidos = new Set(todas('SELECT DISTINCT correo_id FROM caso_correos').map((x) => x.correo_id as string));
   // Los de «Bogotá te escucha» se revisan aunque ya tengan caso: pudieron quedar solo en el de otra entidad con el mismo número.
   const sueltos = todas("SELECT id, remitente, asunto, radicados, entidad_id FROM correos m WHERE tipo <> 'Interno del equipo'").filter((c) => !yaUnidos.has(c.id) || compartido(String(c.remitente ?? '').toLowerCase()));
+  // La Secretaría General escribe desde el dominio común del Distrito: sus dos ventanillas sí son suyas.
+  correr("UPDATE correos SET entidad_id = (SELECT id FROM entidades WHERE nombre = 'Sec. General Alcaldía Mayor'), entidad_texto = NULL WHERE entidad_id IS NULL AND (remitente LIKE 'administradorsiga@alcaldia%' OR remitente LIKE 'ventanillaelectronica@alcaldia%') AND EXISTS (SELECT 1 FROM entidades WHERE nombre = 'Sec. General Alcaldía Mayor')");
+  // Una firma que antes no se reconoció se vuelve a intentar: pudo agregarse la entidad.
+  const buscar = buscarEntidad(db);
+  for (const f of todas("SELECT DISTINCT valor FROM correo_pistas WHERE tipo = 'firma'")) { const e = buscar(f.valor); if (e) correr("UPDATE OR REPLACE correo_pistas SET tipo = 'entidad', valor = ? WHERE tipo = 'firma' AND valor = ?", String(e), f.valor); }
   const pistas = pistasPorCorreo(db), temaDe = temasPorNumero(pistas.values());
   const porAsunto = new Map<string, Map<number, number>>();
   for (const c of todas('SELECT id, entidad_id, asunto FROM casos')) { const k = clave(c.asunto); if (k.length >= LARGO_TEMA) porAsunto.set(k, (porAsunto.get(k) ?? new Map()).set(principalDe(db, c.id), c.entidad_id)); }
+  const porTema = new Map<string, Map<number, number>>();
+  for (const c of todas('SELECT id, entidad_id, asunto FROM casos')) { const k = clave(c.asunto.split(' – ')[0]!); porTema.set(k, (porTema.get(k) ?? new Map()).set(principalDe(db, c.id), c.entidad_id)); }
   const delCaso = new Set(todas('SELECT coalesce(asunto_original, asunto) t, radicados FROM casos').flatMap((c) => [...radicadosDe(`${c.t} ${c.radicados}`)]));
   let unidos = 0, quedan = sueltos;
   for (let vuelta = 0; vuelta < 10; vuelta++) {
     const porCodigo = casosPorCodigo(db), hilos = new Map<string, Map<number, number>>();
     for (const h of todas("SELECT DISTINCT p.valor, k.caso_id, c.entidad_id FROM correo_pistas p JOIN caso_correos k ON k.correo_id = p.correo_id JOIN casos c ON c.id = k.caso_id WHERE p.tipo = 'hilo'")) hilos.set(h.valor, (hilos.get(h.valor) ?? new Map()).set(principalDe(db, h.caso_id), h.entidad_id));
-    const siguen: Fila[] = [];
+    const siguen: Fila[] = [], madres = casoDeCadaPeticion(db);
+    // Una conversación donde escribió la oficina es de verdad: lo que llega ahí le contesta, aunque sea un aviso automático.
+    const conversados = new Set(todas("SELECT DISTINCT p.valor FROM correo_pistas p JOIN correos m ON m.id = p.correo_id WHERE p.tipo = 'hilo' AND m.remitente = ?", oficina).map((x) => x.valor as string));
     for (const c of quedan) {
       const mias = pistas.get(c.id) ?? [], de = (t: string) => mias.filter((p) => p.tipo === t).map((p) => p.valor), propio = c.remitente === oficina, comun = compartido(String(c.remitente ?? '').toLowerCase());
       const entidad: number | null = comun ? Number(de('entidad')[0]) || null : c.entidad_id ?? (propio ? null : dominios.de(dominio(String(c.remitente ?? '').toLowerCase())));
@@ -129,14 +166,20 @@ export function organizar(db: DatabaseSync, oficina: string): { unidos: number; 
       const misma = (m: Map<number, number> | undefined) => m && (entidad ? new Map([...m].filter((x) => x[1] === entidad)) : m);
       const casosDe = (codigos: string[]) => [...new Set(codigos.map((x) => unico(delCaso.has(x) ? porCodigo.get(x) : misma(porCodigo.get(x)))).filter((x) => x !== null))];
       if (comun) {
-        const n = [...radicadosDe(c.asunto)].filter(deBogota), propiosTema = de('asunto').filter((t) => t.length >= LARGO_TEMA), temas = propiosTema.length ? propiosTema : n.flatMap((x) => temaDe.get(x) ?? []);
+        const suya = de('peticion'), n = suya.length ? suya : [...radicadosDe(c.asunto)].filter(deBogota), propiosTema = de('asunto').filter((t) => t.length >= LARGO_TEMA), temas = propiosTema.length ? propiosTema : n.flatMap((x) => temaDe.get(x) ?? []);
         const l = entidad ? [...new Set(temas.flatMap((t) => { const m = misma(porAsunto.get(t)); return m?.size === 1 ? [...m.keys()] : []; }))] : [];
-        const exacto = l.length ? l : entidad ? casosDe([...radicadosDe(c.asunto)]).filter((x) => entidadDeCaso.get(x) === entidad) : [];
+        let exacto = l.length ? l : entidad ? casosDe([...radicadosDe(c.asunto), ...n]).filter((x) => entidadDeCaso.get(x) === entidad) : [], porque = 'mismo tema y entidad';
+        if (!exacto.length && entidad) { exacto = casosDe(de('codigo').filter((x) => !deBogota(x))).filter((x) => entidadDeCaso.get(x) === entidad); porque = 'un radicado que cita'; }
+        // Lo que avisa otra entidad sobre la misma petición (traslados, «no es de mi competencia») va al caso donde se registró.
+        if (!exacto.length && entidad) { exacto = [...new Set(de('tema').flatMap((t) => [...(misma(porTema.get(t))?.keys() ?? [])]))]; porque = 'el oficio nombra el tema'; }
+        if (exacto.length !== 1 && n.length === 1 && madres.has(n[0]!) && !yaUnidos.has(c.id)) { exacto = [madres.get(n[0]!)!]; porque = 'aviso de la misma petición'; }
         if (exacto.length !== 1) { siguen.push(c); continue; }
-        if (!una('SELECT 1 FROM caso_correos WHERE caso_id = ? AND correo_id = ?', exacto[0]!, c.id)) { correr('INSERT INTO caso_correos VALUES (?,?)', exacto[0]!, c.id); anotar(db, 'crm', 'Unió un correo', exacto[0]!, `«${c.asunto}» (mismo tema y entidad).`); unidos++; }
+        if (!una('SELECT 1 FROM caso_correos WHERE caso_id = ? AND correo_id = ?', exacto[0]!, c.id)) { correr('INSERT INTO caso_correos VALUES (?,?)', exacto[0]!, c.id); anotar(db, 'crm', 'Unió un correo', exacto[0]!, `«${c.asunto}» (${porque}).`); unidos++; }
         continue;
       }
       let casos = casosDe([...radicadosDe(`${c.asunto} ${c.radicados ?? ''}`)]), por = 'mismo radicado';
+      // Una tutela se reconoce por su número, sin importar qué juzgado o entidad escriba.
+      if (!casos.length) { const l = [...new Set([...tutelasDe(c.asunto), ...de('codigo').filter((x) => /^(TUTELA|LINEA)-/.test(x))].flatMap((x) => [...(porCodigo.get(x)?.keys() ?? [])]))]; if (l.length === 1) { casos = l; por = 'misma tutela'; } }
       if (!casos.length) { casos = casosDe(de('codigo')); por = 'un radicado que cita'; if (casos.length > 1) casos = []; }
       if (!casos.length) {
         const temas = de('asunto').map((t) => porAsunto.get(t)).filter((m) => m !== undefined);
@@ -145,8 +188,18 @@ export function organizar(db: DatabaseSync, oficina: string): { unidos: number; 
         else { casos = [...new Set(temas.map((m) => (entidad ? unico(new Map([...m].filter((x) => x[1] === entidad))) : m.size === 1 ? unico(m) : null)).filter((x) => x !== null))]; if (casos.length > 1) casos = []; }
         por = 'mismo tema y entidad';
       }
+      // El oficio adjunto nombra el tema, y esa entidad tiene un solo caso con él.
+      if (!casos.length && !propio && entidad) { const l = [...new Set(de('tema').flatMap((t) => [...(misma(porTema.get(t))?.keys() ?? [])]))]; if (l.length === 1) { casos = l; por = 'el oficio nombra el tema'; } }
+      // La entidad ya se conoce y el correo cita un solo número de «Bogotá te escucha»: ese número dice el tema.
+      if (!casos.length && !propio) {
+        const n = [...new Set([...radicadosDe(`${c.asunto} ${c.radicados ?? ''}`), ...de('codigo')].map((x) => x.replace(/^SDQS-?/, '')).filter(deBogota))], t = [...new Set(n.flatMap((x) => temaDe.get(x) ?? []))];
+        if (entidad && t.length === 1) { const m = misma(porAsunto.get(t[0]!)); if (m?.size === 1) { casos = [...m.keys()]; por = 'número de Bogotá te escucha y entidad'; } }
+        // La Secretaría General reenvía desde su propio correo los avisos de «Bogotá te escucha», con el número en el asunto.
+        const enAsunto = [...radicadosDe(c.asunto)].filter(deBogota);
+        if (!casos.length && enAsunto.length === 1 && madres.has(enAsunto[0]!) && (!entidad || entidadDeCaso.get(madres.get(enAsunto[0]!)!) === entidad)) { casos = [madres.get(enAsunto[0]!)!]; por = 'aviso de la misma petición'; }
+      }
       // Gmail junta avisos automáticos distintos que se titulan igual: la conversación solo vale si de verdad es una respuesta.
-      if (!casos.length && (propio || /^(re|rv|fwd?|fw)\s*:/i.test(c.asunto))) { const x = de('hilo').map((h) => unico(misma(hilos.get(h)))).find((v) => v !== null); if (x) { casos = [x]; por = 'misma conversación'; } }
+      if (!casos.length && (propio || /^(re|rv|fwd?|fw)\s*:/i.test(c.asunto) || de('hilo').some((h) => conversados.has(h)))) { const x = de('hilo').map((h) => unico(misma(hilos.get(h)))).find((v) => v !== null); if (x) { casos = [x]; por = 'misma conversación'; } }
       if (!casos.length) { siguen.push(c); continue; }
       for (const caso of casos) { correr('INSERT OR IGNORE INTO caso_correos VALUES (?,?)', caso, c.id); anotar(db, 'crm', 'Unió un correo', caso, `«${c.asunto}» (${por}).`); }
       unidos++;
@@ -157,6 +210,8 @@ export function organizar(db: DatabaseSync, oficina: string): { unidos: number; 
   return { unidos, terminados: cerrarRespondidos(db) };
 }
 
+/** En un caso también hay avisos de otras entidades sobre la misma petición: esos no cambian el estado. */
+const DE_ESTA_ENTIDAD = "(m.remitente NOT LIKE 'avisoinformativo_sdqs@%' OR EXISTS (SELECT 1 FROM correo_pistas p JOIN casos y ON y.id = k.caso_id WHERE p.correo_id = m.id AND p.tipo = 'entidad' AND p.valor = CAST(y.entidad_id AS TEXT)))";
 const CERRO = 'Llegó la respuesta';
 const PASO = 'Leer la respuesta. Si no contesta todo, volver a «Pendiente» y reiterar.';
 /** ¿El archivo es una respuesta? La oficina nombra la carpeta «tema – radicado de entrada – radicado de salida», o deja dentro un oficio con otro número. */
@@ -174,7 +229,7 @@ export function cerrarConArchivos(db: DatabaseSync): number {
     WHERE c.estado = 'Pendiente de respuesta' AND d.tipo NOT IN ('Carpeta','Imagen','Video') AND c.id NOT IN (SELECT caso_id FROM uniones)
       AND NOT EXISTS (SELECT 1 FROM registro r WHERE r.caso_id = c.id AND r.accion = '${CERRO}')
       AND NOT EXISTS (SELECT 1 FROM actuaciones a WHERE a.caso_id = c.id AND a.usuario_id IS NOT NULL AND a.texto LIKE '%Estado:%')
-      AND NOT EXISTS (SELECT 1 FROM caso_correos k JOIN correos m ON m.id = k.correo_id WHERE k.caso_id = c.id AND m.fecha >= d.modificado AND m.tipo IN ('Respuesta parcial o prórroga','Traslado','Reiteración (solicitud de respuesta integral)','Tutela y actuación judicial'))
+      AND NOT EXISTS (SELECT 1 FROM caso_correos k JOIN correos m ON m.id = k.correo_id WHERE k.caso_id = c.id AND m.fecha >= d.modificado AND ${DE_ESTA_ENTIDAD} AND m.tipo IN ('Respuesta parcial o prórroga','Traslado','Reiteración (solicitud de respuesta integral)','Tutela y actuación judicial'))
     ORDER BY d.modificado`)) if (esRespuesta(d.nombre, d.carpeta ?? '')) vistos.set(d.id, d);
   for (const [id, d] of vistos) {
     correr("UPDATE casos SET estado = 'Respondida', ultima_actuacion = max(ultima_actuacion, ?), siguiente_paso = ? WHERE id = ?", d.modificado, PASO, id);
@@ -189,12 +244,13 @@ export function cerrarRespondidos(db: DatabaseSync): number {
   const l = todas(`SELECT c.id, max(m.fecha) fecha FROM casos c JOIN caso_correos k ON k.caso_id = c.id JOIN correos m ON m.id = k.correo_id
     WHERE c.estado = 'Pendiente de respuesta' AND m.tipo = 'Respuesta de entidad'
       AND CASE WHEN m.remitente LIKE 'avisoinformativo_sdqs@%' THEN EXISTS (SELECT 1 FROM correo_pistas p WHERE p.correo_id = m.id AND p.tipo = 'entidad' AND p.valor = CAST(c.entidad_id AS TEXT)) WHEN m.entidad_id IS NULL THEN m.remitente NOT LIKE '%@alcaldiabogota.gov.co' ELSE m.entidad_id = c.entidad_id END
+      AND NOT EXISTS (SELECT 1 FROM correo_pistas p WHERE p.correo_id = m.id AND p.tipo = 'sinfondo')
       -- Lo que contestan el mismo día en que se envió la petición es un aviso automático.
       AND NOT EXISTS (SELECT 1 FROM caso_correos kp JOIN correos p ON p.id = kp.correo_id WHERE kp.caso_id = c.id AND p.tipo = 'Petición enviada' AND p.fecha >= m.fecha)
       AND c.id NOT IN (SELECT caso_id FROM uniones)
       AND NOT EXISTS (SELECT 1 FROM registro r WHERE r.caso_id = c.id AND r.accion = '${CERRO}')
       AND NOT EXISTS (SELECT 1 FROM actuaciones a WHERE a.caso_id = c.id AND a.usuario_id IS NOT NULL AND a.texto LIKE '%Estado:%') GROUP BY c.id`)
-    .filter((c) => !todas("SELECT 1 FROM caso_correos k JOIN correos m ON m.id = k.correo_id WHERE k.caso_id = ? AND m.fecha >= ? AND m.tipo IN ('Respuesta parcial o prórroga','Traslado','Reiteración (solicitud de respuesta integral)','Tutela y actuación judicial')", c.id, c.fecha).length);
+    .filter((c) => !todas(`SELECT 1 FROM caso_correos k JOIN correos m ON m.id = k.correo_id WHERE k.caso_id = ? AND m.fecha >= ? AND ${DE_ESTA_ENTIDAD} AND m.tipo IN ('Respuesta parcial o prórroga','Traslado','Reiteración (solicitud de respuesta integral)','Tutela y actuación judicial')`, c.id, c.fecha).length);
   for (const c of l) {
     correr("UPDATE casos SET estado = 'Respondida', ultima_actuacion = max(ultima_actuacion, ?), siguiente_paso = ? WHERE id = ?", c.fecha, PASO, c.id);
     anotar(db, 'crm', CERRO, c.id, 'El caso pasó a «Respondida» porque tiene un correo de respuesta de la entidad. Falta revisar que conteste todo.');

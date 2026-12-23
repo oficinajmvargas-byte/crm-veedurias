@@ -7,6 +7,7 @@ import { limpiarCorreos, recibirCorreos } from './correos.ts';
 import { enBloque, limpiarArchivos } from './fuentes.ts';
 import { ayudante, clave, LARGO_TEMA, organizar } from './organizar.ts';
 import { recibirDrive } from './unir.ts';
+import { type Adentro, POR_ABRIR, revisarAdentro } from './adentro.ts';
 
 export type ConfigEntrada = { correo: string; aud: string };
 type Llave = JsonWebKeyInput['key'] & { kid?: string };
@@ -35,7 +36,7 @@ export async function esLaOficina(permiso: string, con: ConfigEntrada | undefine
   } catch { return false; }
 }
 
-/** Lo que manda el conector: `ids` (¿cuáles faltan?), `correos`, `quitar` (ya no están en Gmail), `organizar`, `archivos` o `error`. */
+/** Lo que manda el conector: `ids` (¿cuáles faltan?), `correos`, `quitar` (ya no están en Gmail), `adentro` (texto y PDF de los que siguen sin caso), `organizar`, `archivos` o `error`. */
 export function recibir(db: DatabaseSync, d: Record<string, unknown>, oficina: string): Record<string, unknown> {
   const anotarFuente = (nombre: string, ok: number, resultado: string) => db.prepare('INSERT OR REPLACE INTO fuentes VALUES (?,?,?,?)').run(nombre, new Date().toISOString(), ok, resultado);
   return enBloque(db, () => {
@@ -45,12 +46,14 @@ export function recibir(db: DatabaseSync, d: Record<string, unknown>, oficina: s
       return { faltan: d.ids.slice(0, 1000).filter((x) => typeof x === 'string' && !hay.get(x)),
         // Los que ya estaban pero nunca se revisaron por dentro, y los temas que el conector debe buscar en cada correo.
         releer: todas("SELECT id FROM correos m WHERE tipo <> 'Interno del equipo' AND NOT EXISTS (SELECT 1 FROM correo_pistas p WHERE p.correo_id = m.id) ORDER BY fecha DESC LIMIT 400").map((x) => x.id),
+        abrir: todas(POR_ABRIR).map((x) => x.id),
         asuntos: [...new Set(todas('SELECT DISTINCT asunto FROM casos').map((x) => clave(x.asunto)))].filter((x) => x.length >= LARGO_TEMA) };
     }
     if (d.correos) {
       const l = limpiarCorreos(d.correos), r = recibirCorreos(db, l, oficina);
       return r;
     }
+    if (d.adentro) return revisarAdentro(db, d.adentro as Adentro[]);
     if (Array.isArray(d.quitar)) { for (const x of d.quitar.slice(0, 400)) if (typeof x === 'string') db.prepare("INSERT OR IGNORE INTO correo_pistas SELECT id, 'leido', '0' FROM correos WHERE id = ?").run(x); return {}; }
     if (d.organizar) {
       const o = d.organizar as Record<string, unknown>, n = (x: unknown) => Number(x) || 0, r = organizar(db, oficina);

@@ -4,14 +4,14 @@ import type { DatabaseSync } from 'node:sqlite';
 import { radicadosDe } from '../importar/limpiar.ts';
 import { ayudante, buscarEntidad, casosPorCodigo, compartido, dominio, entidadesPorDominio, esRadicado, plano } from './organizar.ts';
 
-export type CorreoNuevo = { id: string; fecha: string; de: string; para: string[]; asunto: string; codigos: string[]; adjuntos: string[]; hilo: string; asuntos: string[]; asignada: string };
+export type CorreoNuevo = { id: string; fecha: string; de: string; para: string[]; asunto: string; codigos: string[]; adjuntos: string[]; hilo: string; asuntos: string[]; asignada: string; peticion: string; sinFondo: boolean };
 
 const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 const lista = (v: unknown, cuantos: number, max: number) => (Array.isArray(v) ? v.slice(0, cuantos).map((x) => texto(x, max)).filter(Boolean) : []);
 export function limpiarCorreos(v: unknown): CorreoNuevo[] {
   if (!Array.isArray(v)) throw new Error('Los correos llegaron en un formato inesperado.');
   return v.slice(0, 200).flatMap((x: Record<string, unknown>) => (/^[0-9a-f]{10,20}$/.test(texto(x?.id, 30)) && /^\d{4}-\d\d-\d\d$/.test(texto(x.fecha, 20)) ? [{ id: texto(x.id, 30), fecha: texto(x.fecha, 10), de: texto(x.de, 200).toLowerCase(),
-    para: lista(x.para, 200, 200).map((p) => p.toLowerCase()), asunto: texto(x.asunto, 500).trim() || '(sin asunto)', codigos: lista(x.codigos, 40, 60), adjuntos: lista(x.adjuntos, 40, 200), hilo: texto(x.hilo, 30), asuntos: lista(x.asuntos, 20, 300), asignada: texto(x.asignada, 150) }] : []));
+    para: lista(x.para, 200, 200).map((p) => p.toLowerCase()), asunto: texto(x.asunto, 500).trim() || '(sin asunto)', codigos: lista(x.codigos, 40, 60), adjuntos: lista(x.adjuntos, 40, 200), hilo: texto(x.hilo, 30), asuntos: lista(x.asuntos, 20, 300), asignada: texto(x.asignada, 150), peticion: /^\d{7,12}$/.test(texto(x.peticion, 20)) ? texto(x.peticion, 12) : '', sinFondo: x.sinFondo === true }] : []));
 }
 
 const PUBLICO = /(^|\.)(gov|gob|mil)\.co$/;
@@ -61,6 +61,8 @@ export function recibirCorreos(db: DatabaseSync, nuevos: CorreoNuevo[], oficina:
     if (asignada) pista('entidad', String(asignada)); else if (c.asignada) pista('firma', c.asignada);
     for (const x of new Set([...codigos, ...c.adjuntos.flatMap((a) => [...radicadosDe(a.replace(/[_.\s]+/g, ' '))].filter(esRadicado))])) pista('codigo', x);
     for (const x of c.asuntos) pista('asunto', x);
+    if (c.peticion) pista('peticion', c.peticion);
+    if (c.sinFondo) pista('sinfondo', '1');
     if (c.hilo) pista('hilo', c.hilo);
     if (propio) for (const d of ds) if (d) pista('para', d);
   }
