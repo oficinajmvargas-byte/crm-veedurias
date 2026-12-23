@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { abrirBase } from '../servidor/base.ts';
 import { limpiarCorreos, tipoDeCorreo } from '../servidor/correos.ts';
 import { esLaOficina, recibir } from '../servidor/entrada.ts';
-import { esRespuesta } from '../servidor/organizar.ts';
+import { abrir } from '../servidor/adentro.ts';
+import { esRespuesta, tutelasDe } from '../servidor/organizar.ts';
 
 const YO = 'oficina@ejemplo.test';
 const id = (n: number) => n.toString(16).padStart(16, '0');
@@ -120,4 +121,24 @@ test('las alcaldías comparten dominio: cada correo va a la suya, y un aviso del
     correo(51, { de: 'cdi.usme@gobiernobogota.gov.co', asunto: 'Respuesta', asuntos: [tema], fecha: '2026-12-15' }), correo(52, { de: 'salidascdi.suba@gobiernobogota.gov.co', asunto: 'Respuesta', asuntos: [tema], fecha: '2026-12-18' }), correo(53, { de: 'persona@gobiernobogota.gov.co', asunto: 'Respuesta', asuntos: [tema] })]);
   assert.deepEqual([50, 51, 52, 53].map((n) => casosDe(db, n)), [[6, 7], [6], [7], []]);
   assert.deepEqual([6, 7].map((n) => estado(db, n)), ['Pendiente de respuesta', 'Respondida']);
+});
+test('lo que otra entidad avisa sobre la misma petición va al caso donde se registró, sin cambiarle el estado', () => {
+  const db = preparar(), sdqs = 'avisoinformativo_sdqs@alcaldia.gov.co', n = '9000022026';
+  db.exec("INSERT INTO casos (id,entidad_id,asunto,radicados,estado,prioridad,ultima_actuacion,creado_en) VALUES (4,1,'Compra de vehículos oficiales y motos (2024–2026)','','Pendiente de respuesta','Alta','2026-10-01','x')");
+  entregar(db, [correo(60, { de: sdqs, asunto: 'Registro exitoso de petición', peticion: n, asignada: 'IDU', asuntos: ['compra de vehiculos oficiales y motos'] }), correo(61, { de: sdqs, asunto: 'Notificación de gestión cierre por no competencia', peticion: n }),
+    correo(62, { de: sdqs, asunto: `Respuesta Definitiva [${n}]`, peticion: n, asignada: 'Empresa que no está' }), correo(63, { de: sdqs, asunto: `Respuesta Definitiva [${n}]`, peticion: n, asignada: 'IDU', sinFondo: true }), correo(64, { de: sdqs, asunto: `Traslado [${n}]`, peticion: n, asignada: 'Metro', fecha: '2026-12-22' })]);
+  assert.deepEqual([60, 61, 62, 63, 64].map((x) => casosDe(db, x)), [[4], [4], [4], [4], [4]]);
+  assert.equal(estado(db, 4), 'Pendiente de respuesta');
+  entregar(db, [correo(65, { de: sdqs, asunto: `Respuesta Definitiva [${n}]`, peticion: n, asignada: 'IDU' })]);
+  assert.equal(estado(db, 4), 'Respondida');
+});
+test('lo que dice el oficio por dentro une el correo, y la tutela se reconoce en todas sus formas', async () => {
+  const db = preparar();
+  db.exec("INSERT INTO casos (id,entidad_id,asunto,radicados,estado,prioridad,ultima_actuacion,creado_en) VALUES (4,1,'Compra de vehículos oficiales y motos (2024–2026)','','Pendiente de respuesta','Alta','2026-10-01','x'),(5,2,'Cruces peligrosos – tutela 2026-3333','','En vía judicial (tutela)','Alta','2026-10-01','x')");
+  recibir(db, { correos: [correo(70, { asunto: 'Oficio 2-2026-11111' }), correo(71, { asunto: 'Oficio 2-2026-22222' }), correo(72, { asunto: 'NOTIFICACIÓN TUTELA 11001418900020260333300', de: 'j1@cendoj.ramajudicial.gov.co' })] }, YO);
+  assert.deepEqual(((recibir(db, { ids: [] }, YO) as { abrir: string[] }).abrir).includes(id(70)), true);
+  recibir(db, { adentro: await abrir([{ id: id(70), texto: 'Asunto: su petición sobre la compra de motos y de vehículos que son oficiales. Cordial saludo.', pdfs: ['bm8gZXMgcGRm'] }, { id: id(71), texto: 'La compra fue en mayo. ' + 'nada '.repeat(60) + 'vehículos oficiales y motos' }]) }, YO);
+  recibir(db, { organizar: {} }, YO);
+  assert.deepEqual([70, 71, 72].map((x) => casosDe(db, x)), [[4], [], [5]]);
+  assert.deepEqual([...tutelasDe('Tutela 11001-40-05-000-2026-11111-00, 4520260222200 y tutela en línea No 4111111')], ['TUTELA-2026-11111', 'TUTELA-2026-2222', 'LINEA-4111111']);
 });
