@@ -26,7 +26,7 @@ function conAviso(fuente, f) {
   try { f(); } catch (e) { try { enviar({ fuente: fuente, error: 'No se pudo leer: ' + String(e.message).slice(0, 200) }); } catch (x) { /* queda en el registro de Apps Script */ } throw e; } finally { l.releaseLock(); }
 }
 
-function correos() { conAviso('correo', leerCorreos); }
+function correos() { conAviso('correo', leerCorreos); if (porSeguir().length) archivos(); }
 function leerCorreos() {
   const p = PropertiesService.getScriptProperties(), inicio = Date.now(), fin = inicio + 4.5 * 60 * 1000;
   // Se repasan dos días por si algo falló; lo que el CRM ya tiene no se vuelve a leer.
@@ -113,22 +113,36 @@ function abrirUno(id) {
     } else if (x.mimeType in partes && x.body && x.body.data) partes[x.mimeType] += ' ' + leerTexto(x.body.data);
     (x.parts || []).forEach(ver);
   })(m.payload);
-  const t = partes['text/plain'].trim() || partes['text/html'].replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
+  const simple = partes['text/plain'].trim(), t = (simple.length > 200 ? simple : simple + ' ' + partes['text/html']).replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
   return { id: id, texto: t.replace(/\s+/g, ' ').slice(0, 20000), pdfs: pdfs };
 }
 function leerTexto(d) { try { return Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d).getDataAsString(); } catch (e) { return ''; } }
 
 function archivos() { conAviso('drive', leerArchivos); }
+// La carpeta no cabe en una sola pasada (Google corta a los 6 minutos): lo que falta se anota y se sigue en la siguiente revisión de correos.
 function leerArchivos() {
-  const fin = Date.now() + 5 * 60 * 1000, lista = [], fecha = (d) => Utilities.formatDate(d, 'America/Bogota', 'yyyy-MM-dd');
-  const pendientes = CARPETA.split(',').map((id) => ({ carpeta: DriveApp.getFolderById(id.trim()), padres: [] }));
-  while (pendientes.length) {
-    if (Date.now() > fin) throw new Error('La carpeta es muy grande para leerla de una vez.');
+  const fin = Date.now() + 4 * 60 * 1000, fecha = (d) => Utilities.formatDate(d, 'America/Bogota', 'yyyy-MM-dd'), raices = CARPETA.split(',').map((id) => id.trim());
+  const faltan = porSeguir(), pendientes = (faltan.length ? faltan : raices).map((id) => { const c = DriveApp.getFolderById(id); return { carpeta: c, padres: faltan.length ? arriba(c, raices) : [] }; });
+  let lista = [];
+  while (pendientes.length && Date.now() < fin) {
     const x = pendientes.pop(), ruta = [{ id: x.carpeta.getId(), nombre: x.carpeta.getName() }].concat(x.padres), hijos = x.carpeta.getFiles(), sub = x.carpeta.getFolders();
     while (hijos.hasNext()) { const f = hijos.next(); lista.push({ id: f.getId(), nombre: f.getName(), tipo: tipoDe(f.getMimeType()), modificado: fecha(f.getLastUpdated()), padres: ruta }); }
     while (sub.hasNext()) { const c = sub.next(); lista.push({ id: c.getId(), nombre: c.getName(), tipo: 'Carpeta', modificado: fecha(c.getLastUpdated()), padres: ruta }); pendientes.push({ carpeta: c, padres: ruta }); }
   }
   for (let i = 0; i < lista.length; i += 300) enviar({ archivos: lista.slice(i, i + 300) });
+  seguirCon(pendientes.map((x) => x.carpeta.getId()));
+}
+function arriba(c, raices) {
+  const l = [];
+  while (raices.indexOf(c.getId()) < 0 && l.length < 20) { const p = c.getParents(); if (!p.hasNext()) break; c = p.next(); l.push({ id: c.getId(), nombre: c.getName() }); }
+  return l;
+}
+// Cada propiedad guarda hasta 9 KB: por eso va en partes.
+function porSeguir() { const p = PropertiesService.getScriptProperties().getProperties(); return Object.keys(p).filter((k) => /^FALTAN\d+$/.test(k)).reduce((l, k) => l.concat(p[k].split(',')), []); }
+function seguirCon(ids) {
+  const p = PropertiesService.getScriptProperties();
+  p.getKeys().filter((k) => /^FALTAN\d+$/.test(k)).forEach((k) => p.deleteProperty(k));
+  for (let i = 0; i < ids.length; i += 150) p.setProperty('FALTAN' + i / 150, ids.slice(i, i + 150).join(','));
 }
 function tipoDe(m) {
   const t = { 'application/pdf': 'PDF', 'application/zip': 'ZIP', 'application/vnd.google-apps.document': 'Documento de Google', 'application/vnd.google-apps.spreadsheet': 'Hoja de Google' };
