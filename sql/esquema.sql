@@ -68,3 +68,6 @@ CREATE TABLE IF NOT EXISTS avisados (caso_id INTEGER NOT NULL REFERENCES casos(i
 -- Navegadores que aceptaron recibir avisos, y lo ya avisado a cada persona (una vez por fecha de seguimiento).
 CREATE TABLE IF NOT EXISTS suscripciones (endpoint TEXT PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), datos TEXT NOT NULL, creado_en TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS avisados_persona (usuario_id INTEGER NOT NULL REFERENCES usuarios(id), caso_id INTEGER NOT NULL REFERENCES casos(id), dia TEXT NOT NULL, PRIMARY KEY (usuario_id, caso_id, dia));
+-- Señales para unir un correo con su caso: números que cita, tema que nombra, conversación y destinatarios. 'leido' = ya se revisó.
+CREATE TABLE IF NOT EXISTS correo_pistas (correo_id TEXT NOT NULL REFERENCES correos(id), tipo TEXT NOT NULL, valor TEXT NOT NULL, PRIMARY KEY (correo_id, tipo, valor)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS pistas_valor ON correo_pistas(tipo, valor);
