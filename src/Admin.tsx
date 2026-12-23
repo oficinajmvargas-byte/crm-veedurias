@@ -53,21 +53,23 @@ export function Veedores({ yo, cat, alCambiar, fallo }: { yo: Yo; cat: Catalogo;
 }
 
 export function Sueltos({ fallo, alCambiar }: { fallo: (e: unknown) => void; alCambiar: () => Promise<void> }) {
-  const [d, setD] = useState<{ correos: Correo[]; documentos: Documento[] } | null>(null), [ver, setVer] = useState<'correos' | 'documentos'>('correos'), [q, setQ] = useState(''), [tipo, setTipo] = useState(''), [cuantos, setCuantos] = useState(50);
+  const [d, setD] = useState<{ correos: Correo[]; documentos: Documento[] } | null>(null), [ver, setVer] = useState<'correos' | 'espera' | 'documentos'>('correos'), [q, setQ] = useState(''), [tipo, setTipo] = useState(''), [cuantos, setCuantos] = useState(50);
   const cargar = useCallback(() => pedir<{ correos: Correo[]; documentos: Documento[] }>('/sueltos').then(setD, fallo), [fallo]);
   useEffect(() => { void cargar(); }, [cargar]);
   if (!d) return <p className="espera">Cargando…</p>;
-  const filas = ver === 'correos' ? d.correos.map((c) => ({ id: c.id, titulo: c.asunto, tipo: c.tipo, extra: [c.entidad, c.remitente], fecha: c.fecha, url: enGmail(c.id) }))
+  const porUnir = d.correos.filter((c) => !c.espera), enEspera = d.correos.filter((c) => c.espera);
+  const filas = ver !== 'documentos' ? (ver === 'espera' ? enEspera : porUnir).map((c) => ({ id: c.id, titulo: c.asunto, tipo: c.tipo, extra: [c.entidad, c.remitente], fecha: c.fecha, url: enGmail(c.id) }))
     : d.documentos.map((x) => ({ id: x.id, titulo: x.nombre, tipo: x.tipo, extra: [x.carpeta], fecha: x.modificado, url: enDrive(x.id) }));
   const lista = filas.filter((f) => (!tipo || f.tipo === tipo) && plano(`${f.titulo} ${f.extra.join(' ')}`).includes(plano(q)));
   const vincular = async (e: FormEvent<HTMLFormElement>, id: string) => {
     e.preventDefault();
     const n = Number(String(new FormData(e.currentTarget).get('caso')).replace(/\D/g, ''));
-    try { await pedir('/vincular', 'POST', { tipo: ver === 'correos' ? 'correo' : 'documento', id, caso: n }); await Promise.all([cargar(), alCambiar()]); } catch (x) { fallo(x); }
+    try { await pedir('/vincular', 'POST', { tipo: ver !== 'documentos' ? 'correo' : 'documento', id, caso: n }); await Promise.all([cargar(), alCambiar()]); } catch (x) { fallo(x); }
   };
-  const mostrar = (v: 'correos' | 'documentos') => { setVer(v); setTipo(''); setCuantos(50); };
+  const mostrar = (v: typeof ver) => { setVer(v); setTipo(''); setCuantos(50); };
   return <><h1>Sin caso</h1><p>Correos y archivos que no se pudieron unir a un caso con certeza. Escribe el código del caso para vincularlos.</p>
-    <div className="vistas"><button aria-pressed={ver === 'correos'} onClick={() => mostrar('correos')}>Correos <b>{d.correos.length}</b></button><button aria-pressed={ver === 'documentos'} onClick={() => mostrar('documentos')}>Archivos del Drive <b>{d.documentos.length}</b></button></div>
+    <div className="vistas"><button aria-pressed={ver === 'correos'} onClick={() => mostrar('correos')}>Correos <b>{porUnir.length}</b></button><button aria-pressed={ver === 'espera'} onClick={() => mostrar('espera')}>Acuses en espera <b>{enEspera.length}</b></button><button aria-pressed={ver === 'documentos'} onClick={() => mostrar('documentos')}>Archivos del Drive <b>{d.documentos.length}</b></button></div>
+    {ver === 'espera' && <p className="tenue">Estos acuses solo traen un número, sin decir el tema. Se unen solos cuando llega una respuesta que cita ese número.</p>}
     <div className="filtros"><label className="ancho">Buscar<input type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <label>Tipo<select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">Todos</option>{[...new Set(filas.map((f) => f.tipo))].sort().map((t) => <option key={t}>{t}</option>)}</select></label></div>
     <ul className="enlaces sueltos">{lista.slice(0, cuantos).map((f) => <li key={f.id}><div><a href={f.url} target="_blank" rel="noreferrer">{f.titulo}</a><small>{[f.tipo, dia(f.fecha), ...f.extra].filter(Boolean).join(' · ')}</small></div>

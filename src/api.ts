@@ -10,7 +10,7 @@ export type Caso = {
   seguimiento: string | null; seguimiento_correos: string | null; seguimiento_nota: string | null; seguimiento_enviado: string | null;
   lat: number | null; lon: number | null; lugar: string | null; lugar_tipo: 'lugar' | 'localidad' | 'sede' | null;
 };
-export type Correo = { id: string; fecha: string; tipo: string; asunto: string; remitente: string | null; adjuntos?: string | null; entidad?: string | null };
+export type Correo = { espera?: number; id: string; fecha: string; tipo: string; asunto: string; remitente: string | null; adjuntos?: string | null; entidad?: string | null };
 export type Documento = { id: string; nombre: string; tipo: string; carpeta: string | null; modificado: string | null };
 export type Detalle = Caso & { recordatorio: { para: string[]; asunto: string; texto: string } | null; editable: boolean; especialistas: { id: number; nombre: string }[]; lista_correos: Correo[]; lista_documentos: Documento[];
   lista_posibles: { id: number; motivo: string; tipo: 'caso' | 'documento'; otro: string; asunto: string; detalle: string | null }[];
