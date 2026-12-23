@@ -393,7 +393,9 @@ function resolver(db: DatabaseSync, s: Solicitud): Respuesta {
   if (es('GET', /^\/sueltos$/)) return ok({
     correos: todas(`SELECT m.id, m.fecha, m.tipo, m.asunto, m.remitente, coalesce(e.nombre, m.entidad_texto) entidad FROM correos m LEFT JOIN entidades e ON e.id = m.entidad_id
       WHERE NOT EXISTS (SELECT 1 FROM caso_correos k WHERE k.correo_id = m.id) ORDER BY m.fecha DESC`),
-    documentos: todas("SELECT id, nombre, tipo, carpeta, modificado FROM documentos WHERE caso_id IS NULL AND tipo <> 'Carpeta' ORDER BY modificado DESC"),
+    documentos: todas(`SELECT id, nombre, tipo, carpeta, modificado FROM documentos WHERE caso_id IS NULL AND tipo NOT IN ('Carpeta','Video')
+      -- Los guiones y la firma son material de la oficina, no documentos de un caso.
+      AND coalesce(carpeta, '') NOT LIKE 'Guion%' AND NOT (tipo = 'Imagen' AND nombre LIKE '%firma.%') ORDER BY modificado DESC`),
   });
   if (es('POST', /^\/vincular$/)) {
     const f = casoVivo(String(principalDe(db, Number(c.caso))));
