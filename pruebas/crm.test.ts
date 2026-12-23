@@ -52,6 +52,12 @@ test('solo los admin ven métricas y manejan veedores', () => {
   assert.equal(va(jefa, 'PATCH', '/usuarios/1', { rol: 'veedor' }), 409);
   assert.equal(va(jefa, 'GET', '/metricas'), 200, 'el último admin sigue siendo admin');
 });
+test('«Sin caso» no muestra videos, guiones ni la firma', () => {
+  const db = preparar(), jefa = entrar(db, 'jefa');
+  for (const [id, nombre, tipo, carpeta] of [['a', 'oficio.pdf', 'PDF', 'Respuesta'], ['b', 'clip.mov', 'Video', 'Video 1'], ['c', 'Guiones.pdf', 'PDF', 'Guion videos'], ['d', 'Firma.png', 'Imagen', 'Mi unidad'], ['e', 'x', 'Carpeta', null], ['f', 'foto.png', 'Imagen', null]] as const) db.prepare('INSERT INTO documentos (id,nombre,tipo,carpeta) VALUES (?,?,?,?)').run(id, nombre, tipo, carpeta);
+  const r = atender(db, { metodo: 'GET', ruta: '/sueltos', cuerpo: {}, token: jefa }) as any;
+  assert.deepEqual((r.cuerpo ?? r.datos).documentos.map((x: any) => x.id).sort(), ['a', 'f']);
+});
 test('la skill da prioridad para tomar el caso', () => {
   const db = preparar(), ana = entrar(db, 'ana'), luis = entrar(db, 'luis');
   const va = (token: string, metodo: string, ruta: string, cuerpo = {}) => atender(db, { metodo, ruta, cuerpo, token }).estado;
