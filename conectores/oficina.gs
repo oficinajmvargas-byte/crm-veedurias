@@ -97,7 +97,9 @@ function leerUno(id, asuntos) {
   const asignada = seguido.match(/Atentamente,?\s*(.{4,120}?)\s*Sistema (?:Distrital para la|de) Gesti/i) || seguido.match(/asignada a (?:la |el )?([^.,;]{5,120})/i);
   // Cada aviso habla de una petición. Si la cierra por duplicada o por no ser de su competencia, no es una respuesta de fondo.
   const deBogota = /^avisoinformativo_sdqs@/i.test(direcciones(h.from)[0] || ''), peticion = deBogota && seguido.match(/(?:petici[oó]n No\.?|registr[oó] con el No\.?)\s*\[?\s*(\d{7,12})/i);
-  const sinFondo = deBogota && /duplicad|duplicidad|no petici[oó]n|no (?:es|somos|son) (?:de |los |la )?(?:nuestra |su )?competen|por no competencia/i.test(seguido);
+  // Una «Respuesta Definitiva» sin documento casi siempre dice «la recibimos» o «se le dará respuesta»: tampoco cuenta.
+  const vacia = /respuesta definitiva/i.test(h.subject || '') && !adjuntos.some((a) => !/\.(png|jpe?g|gif)$/i.test(a)) && !/no desarrolla actividades|se dio respuesta|respuesta definitiva a su solicitud/i.test(seguido);
+  const sinFondo = deBogota && (vacia || /duplicad|duplicidad|no petici[oó]n|no (?:es|somos|son) (?:de |los |la )?(?:nuestra |su )?competen|por no competencia/i.test(seguido));
   return { id: id, peticion: peticion ? peticion[1] : '', sinFondo: Boolean(sinFondo), fecha: Utilities.formatDate(new Date(Number(m.internalDate)), 'America/Bogota', 'yyyy-MM-dd'), de: direcciones(h.from)[0] || '', para: direcciones(h.to).concat(direcciones(h.cc), direcciones(h.bcc)).slice(0, 200),
     asunto: h.subject || '', codigos: Array.from(new Set(texto.match(/[A-Z0-9][A-Z0-9-]{6,}/g) || [])).filter((x) => x.replace(/\D/g, '').length >= 7).slice(0, 40), adjuntos: adjuntos,
     hilo: m.threadId, asuntos: asuntos.filter((a) => plano.indexOf(' ' + a + ' ') >= 0).slice(0, 20), asignada: asignada ? asignada[1] : '' };
