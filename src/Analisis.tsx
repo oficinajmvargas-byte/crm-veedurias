@@ -16,7 +16,7 @@ function Registro({ fallo, alRevisar }: { fallo: (e: unknown) => void; alRevisar
     setOcupado(false);
   };
   return <section><h2>Conexiones y registro</h2>
-    <ul className="enlaces">{[['app', 'App Mi Barrio'], ['drive', 'Google Drive'], ['respaldo', 'Copia diaria en el repositorio']].map(([k, n]) => { const f = d?.fuentes.find((x) => x.nombre === k); return <li key={k}><b>{n}:</b> {f ? <>{!f.ok && 'falló. '}{f.resultado} <small>{cuando(f.cuando)}</small></> : 'sin conectar todavía.'}</li>; })}</ul>
+    <ul className="enlaces">{[['app', 'App Mi Barrio'], ['correo', 'Correo de la oficina'], ['drive', 'Google Drive'], ['respaldo', 'Copia diaria en el repositorio']].map(([k, n]) => { const f = d?.fuentes.find((x) => x.nombre === k); return <li key={k}><b>{n}:</b> {f ? <>{!f.ok && 'falló. '}{f.resultado} <small>{cuando(f.cuando)}</small></> : 'sin conectar todavía.'}</li>; })}</ul>
     <p><button className="suave" disabled={ocupado} onClick={revisar}>{ocupado ? 'Revisando…' : 'Revisar ahora'}</button></p>{aviso && <p className="bien" role="status">{aviso}</p>}
     {d?.registro.length ? <ol className="historial">{d.registro.slice(0, cuantos).map((r) => <li key={r.id}><p><b>{r.accion}.</b> {r.detalle}</p><small>{r.quien ?? 'Automático'} · {cuando(r.cuando)}{r.caso_id && <> · <a href={`#/caso/${r.caso_id}`}>{codigo(r.caso_id)}</a></>}</small></li>)}</ol> : <p className="vacio">Todavía no hay movimientos.</p>}
     {(d?.registro.length ?? 0) > cuantos && <button className="suave" onClick={() => setCuantos(cuantos + 50)}>Ver más</button>}</section>;
