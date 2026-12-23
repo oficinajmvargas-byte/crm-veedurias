@@ -1,6 +1,7 @@
 // © 2026 Valentina Balanta. Todos los derechos reservados. Uso sujeto a LICENSE.
 // Conector de Google de la oficina (Apps Script). Le entrega al CRM los correos nuevos cada 10 minutos y los archivos cada 4 horas.
-// Solo LEE. Del correo manda asunto, remitente, destinatarios, fecha, números de radicado, tema y nombres de adjuntos: nunca el texto.
+// Solo LEE. Del correo manda asunto, remitente, destinatarios, fecha, números de radicado, tema y nombres de adjuntos.
+// Si un correo sigue sin caso, también manda su texto y sus PDF para buscar el tema: el CRM los lee y los olvida, no los guarda.
 // Para ponerlo: pegar este archivo y conectores/appsscript.json, escribir la carpeta principal en CARPETA y ejecutar «instalar».
 const CRM = 'https://veedurias-jose-manuel.vercel.app/api/entrada';
 const CARPETA = ''; // lo que sale después de /folders/ en la dirección; si son varias, separadas por comas
@@ -53,8 +54,17 @@ function leerCorreos() {
     hechos = grupo.filter((id) => ids.indexOf(id) >= 0).concat(hechos).slice(0, 400);
     p.setProperty('VISTOS', JSON.stringify(hechos));
   }
+  // Los que siguen sin caso se abren por dentro (texto y PDF) para encontrar su tema. El CRM no guarda ese contenido.
+  let j = 0, bulto = [], peso = 0;
+  const abrir = r.abrir || [], soltar = () => { if (bulto.length) enviar({ adentro: bulto }); bulto = []; peso = 0; };
+  for (; i >= cola.length && j < abrir.length && Date.now() < fin; j++) {
+    const x = abrirUno(abrir[j]), p = JSON.stringify(x).length;
+    if (peso + p > 3500000 || bulto.length >= 15) soltar();
+    bulto.push(x); peso += p;
+  }
+  soltar();
   enviar({ organizar: cuenta });
-  p.setProperty('AL_DIA', i >= cola.length && r.releer.length < 400 ? 'si' : 'no');
+  p.setProperty('AL_DIA', i >= cola.length && r.releer.length < 400 && j >= abrir.length ? 'si' : 'no');
   if (i >= faltan.length) p.setProperties({ CORREO_HASTA: String(inicio), AVISO: String(inicio), VISTOS: JSON.stringify(ids.slice(0, 400)) });
 }
 // Google limita cuánto se lee por minuto: se va despacio y, si avisa, se espera y se repite.
@@ -80,10 +90,31 @@ function leerUno(id, asuntos) {
   const plano = ' ' + (texto + ' ' + adjuntos.join(' ')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ') + ' ';
   const direcciones = (t) => (t || '').match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || [], seguido = texto.replace(/\s+/g, ' ');
   // «Bogotá te escucha» firma con el nombre de la entidad que contesta.
-  const asignada = seguido.match(/Atentamente,?\s*(.{4,120}?)\s*Sistema Distrital para la Gesti/i) || seguido.match(/asignada a (?:la |el )?([^.,;]{5,120})/i);
-  return { id: id, fecha: Utilities.formatDate(new Date(Number(m.internalDate)), 'America/Bogota', 'yyyy-MM-dd'), de: direcciones(h.from)[0] || '', para: direcciones(h.to).concat(direcciones(h.cc), direcciones(h.bcc)).slice(0, 200),
+  const asignada = seguido.match(/Atentamente,?\s*(.{4,120}?)\s*Sistema (?:Distrital para la|de) Gesti/i) || seguido.match(/asignada a (?:la |el )?([^.,;]{5,120})/i);
+  // Cada aviso habla de una petición. Si la cierra por duplicada o por no ser de su competencia, no es una respuesta de fondo.
+  const deBogota = /^avisoinformativo_sdqs@/i.test(direcciones(h.from)[0] || ''), peticion = deBogota && seguido.match(/(?:petici[oó]n No\.?|registr[oó] con el No\.?)\s*\[?\s*(\d{7,12})/i);
+  const sinFondo = deBogota && /duplicad|duplicidad|no petici[oó]n|no (?:es|somos|son) (?:de |los |la )?(?:nuestra |su )?competen|por no competencia/i.test(seguido);
+  return { id: id, peticion: peticion ? peticion[1] : '', sinFondo: Boolean(sinFondo), fecha: Utilities.formatDate(new Date(Number(m.internalDate)), 'America/Bogota', 'yyyy-MM-dd'), de: direcciones(h.from)[0] || '', para: direcciones(h.to).concat(direcciones(h.cc), direcciones(h.bcc)).slice(0, 200),
     asunto: h.subject || '', codigos: Array.from(new Set(texto.match(/[A-Z0-9][A-Z0-9-]{6,}/g) || [])).filter((x) => x.replace(/\D/g, '').length >= 7).slice(0, 40), adjuntos: adjuntos,
     hilo: m.threadId, asuntos: asuntos.filter((a) => plano.indexOf(' ' + a + ' ') >= 0).slice(0, 20), asignada: asignada ? asignada[1] : '' };
+}
+function abrirUno(id) {
+  let m;
+  try { m = conCalma(() => Gmail.Users.Messages.get('me', id, { format: 'full' })); } catch (e) { if (/not found/i.test(String(e.message))) return { id: id }; throw e; }
+  const partes = { 'text/plain': '', 'text/html': '' }, pdfs = [];
+  let libre = 2400000;
+  (function ver(x) {
+    if (x.filename) {
+      if (/\.pdf$/i.test(x.filename) && x.body && x.body.attachmentId && x.body.size < libre && pdfs.length < 3) {
+        libre -= x.body.size;
+        const d = conCalma(() => Gmail.Users.Messages.Attachments.get('me', id, x.body.attachmentId)).data;
+        pdfs.push(typeof d === 'string' ? d.replace(/-/g, '+').replace(/_/g, '/') : Utilities.base64Encode(d));
+      }
+    } else if (x.mimeType in partes && x.body && x.body.data) partes[x.mimeType] += ' ' + leerTexto(x.body.data);
+    (x.parts || []).forEach(ver);
+  })(m.payload);
+  const t = partes['text/plain'].trim() || partes['text/html'].replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
+  return { id: id, texto: t.replace(/\s+/g, ' ').slice(0, 20000), pdfs: pdfs };
 }
 function leerTexto(d) { try { return Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d).getDataAsString(); } catch (e) { return ''; } }
 
