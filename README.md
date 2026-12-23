@@ -60,7 +60,7 @@ Van en `conexiones.json`, junto a la base y fuera del repositorio. Lo que falte 
 ```
 
 - **App:** lee los reportes que el equipo ya revisó y publicó, cada 15 minutos.
-- **Correo y Drive en internet:** `conectores/oficina.gs` (con `conectores/appsscript.json`) va en Google Apps Script, en la cuenta de la oficina. Entrega los correos nuevos cada 10 minutos y los archivos cada 4 horas. Solo lee, y no manda el texto de los correos. En Vercel necesita `CRM_ENTRADA` = `{"correo":"…","aud":"…"}`; los dos datos salen al ejecutar `instalar`. No usa contraseñas: Google firma cada entrega.
+- **Correo y Drive en internet:** `conectores/oficina.gs` (con `conectores/appsscript.json`) va en Google Apps Script, en la cuenta de la oficina. Entrega los correos nuevos cada 10 minutos y los archivos cada 4 horas. Solo lee, y leer así no marca los correos como leídos. Si un correo sigue sin caso, manda también su texto y sus PDF para buscar el tema: el CRM los lee en el momento y no los guarda. En Vercel necesita `CRM_ENTRADA` = `{"correo":"…","aud":"…"}`; los dos datos salen al ejecutar `instalar`. No usa contraseñas: Google firma cada entrega.
 - **Drive en un computador:** instala `conectores/drive.gs` en Google Apps Script como aplicación web. Revisa cada hora y solo lee nombres.
 - Las revisiones corren mientras el servidor esté encendido. También hay un botón «Revisar ahora».
 
