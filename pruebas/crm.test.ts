@@ -84,7 +84,7 @@ test('el Drive se une por carpeta o radicado y no crea casos', () => {
   db.exec("UPDATE casos SET carpeta_url='https://drive.google.com/drive/folders/C1' WHERE id=1; UPDATE casos SET radicados='2026ER000001' WHERE id=2");
   const a = (id: string, nombre: string, padres: { id: string; nombre: string }[] = []) => ({ id, nombre, tipo: 'PDF', modificado: '2026-12-01', padres });
   const l = [a('d1', 'x.pdf', [{ id: 'S', nombre: 'Anexos' }, { id: 'C1', nombre: 'Caso' }]), a('d2', 'Respuesta 2026ER000001.pdf'), a('d3', 'foto.pdf')];
-  assert.deepEqual(recibirDrive(db, l), { nuevos: 3, unidos: 2, sugeridos: 0, sin_caso: 1 });
+  assert.deepEqual(recibirDrive(db, l), { nuevos: 3, unidos: 2, sugeridos: 0, sin_caso: 1, terminados: 1 });
   assert.equal(recibirDrive(db, l).nuevos, 0);
   assert.deepEqual((db.prepare('SELECT caso_id FROM documentos ORDER BY id').all() as { caso_id: number }[]).map((x) => x.caso_id), [1, 2, null]);
   assert.equal((db.prepare('SELECT count(*) n FROM casos').get() as { n: number }).n, 2);
