@@ -26,7 +26,11 @@ function conAviso(fuente, f) {
   try { f(); } catch (e) { try { enviar({ fuente: fuente, error: 'No se pudo leer: ' + String(e.message).slice(0, 200) }); } catch (x) { /* queda en el registro de Apps Script */ } throw e; } finally { l.releaseLock(); }
 }
 
-function correos() { conAviso('correo', leerCorreos); if (porSeguir().length) archivos(); }
+function correos() {
+  const t = Date.now();
+  conAviso('correo', leerCorreos);
+  if (Date.now() - t < 80000 && porSeguir().length) archivos(); // si queda tiempo, sigue con el Drive
+}
 function leerCorreos() {
   const p = PropertiesService.getScriptProperties(), inicio = Date.now(), fin = inicio + 4.5 * 60 * 1000;
   // Se repasan dos días por si algo falló; lo que el CRM ya tiene no se vuelve a leer.
